@@ -129,7 +129,7 @@ def _interactive_first_run_setup(env_name: str, provider_kind: str) -> bool:
         # Re-configure the provider to use the chosen alternative.
         provider_cfg = service.best_provider_from_env() or {
             "kind": alt_kind,
-            "model": "gemini-2.0-flash" if alt_kind == "gemini" else "llama3",
+            "model": "gemini-3.6-flash" if alt_kind == "gemini" else "llama3",
         }
         plan = service.build_tier_plan(
             "lightning", {"provider": provider_cfg, "permission_tier": "guided"}

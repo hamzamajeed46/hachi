@@ -58,6 +58,19 @@ def test_run_terminal_command_rm_removes_file(tmp_path: Path) -> None:
     assert not f.exists()
 
 
+def test_run_terminal_command_remove_item_removes_file(tmp_path: Path) -> None:
+    target = tmp_path / "remove target.txt"
+    target.write_text("content", encoding="utf-8")
+
+    result = _raw_run_terminal_command(
+        f'Remove-Item -LiteralPath "{target}"',
+        cwd=str(tmp_path),
+    )
+
+    assert "Exit Code: 0" in result
+    assert not target.exists()
+
+
 def test_run_terminal_command_cp_copies_file(tmp_path: Path) -> None:
     src = tmp_path / "src.txt"
     src.write_text("data")

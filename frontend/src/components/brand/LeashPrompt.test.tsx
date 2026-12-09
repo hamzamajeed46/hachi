@@ -55,6 +55,15 @@ describe('LeashPrompt: button weighting (BB-85)', () => {
     expect(allow.className).not.toContain('high');
   });
 
+  it('labels the third choice as a session-scoped grant', () => {
+    render(<LeashPrompt {...BASE_PROPS} />);
+    expect(
+      screen.getByRole('button', {
+        name: 'Allow this exact scope for the current session',
+      }),
+    ).toBeTruthy();
+  });
+
   it('riskPill renders a badge with the pill label', () => {
     render(<LeashPrompt {...BASE_PROPS} riskPill={RISK_MEDIUM} />);
     expect(screen.getByText('needs care')).toBeTruthy();

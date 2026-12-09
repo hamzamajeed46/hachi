@@ -39,11 +39,8 @@ def build_approvals_router(protected_dependencies: Sequence[params.Depends]) -> 
             )
         import datetime as _dt
 
-        # Annotate each pending request with a conservative expiresAt.
-        # The real per-request timeout is tracked inside RegistryApprover; here
-        # we use a 60 s window that covers the default approval timeout.  Forward-
-        # compatible: if the registry ever adds expiresAt itself, we skip injection.
-        _default_ttl_s = 60
+        # Match the timeout used by the gateway permission handlers.
+        _default_ttl_s = 180
         _now = _dt.datetime.now(_dt.UTC)
         _expires_at = (_now + _dt.timedelta(seconds=_default_ttl_s)).isoformat()
         pending = get_approval_registry().list_pending()

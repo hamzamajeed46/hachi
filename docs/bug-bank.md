@@ -1740,6 +1740,53 @@ If nothing locks the bug yet, write "none yet" and note that a regression test s
   The queries sorted on the timestamp alone, the in-memory queue's stable sort kept equal items in insertion order, and cleanup removed only jobs strictly older than the cutoff.
 - Avoid: give every "newest first" sort a tie-breaker in insertion order (`rowid` in SQLite), and treat a cutoff as inclusive.
 - Locked by: `tests/test_interaction_log.py::test_get_interactions_newest_first_and_respects_limit`, `tests/test_p2_02_job_queue.py::test_get_recent_jobs_returns_most_recent_first`, `tests/test_p2_02_job_queue.py::test_cleanup_completed_removes_old_jobs`, `tests/test_job_dead_letter.py::test_no_handler_job_is_cleaned_up_by_cleanup`.
+- **Symptom:** on an IST host (`Asia/Kolkata`, +05:30) every Calendar event POSTed `{"dateTime": "2026-03-02T10:00:00+05:30", "timeZone": "UTC"}`. A naive datetime (`2026-03-02T10:00:00`, which `core.validators.validate_iso_datetime` accepts) was even worse: Google resolved it in UTC, so the meeting landed 5h30m late (8h for PT). `find_free_time` queried `freeBusy` with `timeZone: "UTC"`; `update_event` had the same fault.
+- **Root cause:** `calendar._local_timezone()` read `datetime.datetime.now().astimezone().tzinfo` and returned `.key` only when `hasattr(tzinfo, "key")`. `astimezone()` yields a fixed-offset `datetime.timezone`, which **never** has `.key` — only a real `ZoneInfo` does — so the branch was unreachable and the helper always fell back to `"UTC"`. There was also no way for a user to set a zone (`HACHI_TIMEZONE` did not exist), and the tool schema told the model the value "Defaults to system local timezone", so the model never passed one. Nothing tested the default path — only the explicit `timezone=` argument.
+- **Fix:** new `hachi/core/timezones.py::resolve_timezone_name()` — one resolver for the engine — with precedence `HACHI_TIMEZONE` → `[locale] timezone` (new setting) → `/etc/localtime` symlink target → `/etc/timezone` → current-UTC-offset match preferring the `time.tzname` abbreviation → `UTC`. Every candidate is validated with `ZoneInfo` and dropped on failure. `jobs/scheduler._resolve_tz("local")` now uses the same resolver. `calendar._dt_field` attaches the resolved zone's offset to naive datetimes before sending and always emits the IANA `timeZone`.
+- **Avoid:** never infer a timezone name from the tzinfo object you got from `astimezone()` — it is a fixed offset with no name; resolve names explicitly (symlink/file/offset lookup) and validate them, rather than trusting a `hasattr` probe that can never be true.
+- **Locked by:** `tests/test_calendar_tasks_hardening.py::test_create_event_default_path_honours_hachi_timezone_env`, `tests/test_calendar_tasks_hardening.py::test_create_event_default_path_uses_resolved_host_timezone`, `tests/test_calendar_tasks_hardening.py::test_create_event_naive_datetime_normalised_into_resolved_zone`, `tests/test_calendar_tasks_hardening.py::test_update_event_naive_datetime_normalised_into_resolved_zone`, `tests/test_calendar_tasks_hardening.py::test_find_free_time_uses_resolved_host_timezone`, `tests/test_calendar_tasks_hardening.py::test_resolver_falls_back_to_utc_when_nothing_resolves`, `tests/test_calendar_tasks_hardening.py::test_scheduler_local_uses_the_shared_resolver`, `tests/test_calendar_tasks_hardening.py::test_tool_schema_does_not_claim_a_false_timezone_default`.
+### BB-113 — Gemini auth keys were sent through the OpenAI compatibility route
+
+- **Symptom:** Gemini chat returned HTTP 400 from `/v1beta/openai/chat/completions`, and provider setup probes used Bearer auth.
+- **Root cause:** the Gemini provider and Google-hosted Gemini model configurations constructed `OpenAICompatibleClient`, even though AI Studio auth keys use the Gemini API key header on the native API.
+- **Avoid:** route Gemini models on Google's endpoint to native `generateContent` with `x-goog-api-key`; use the same auth path for connectivity and model discovery.
+- **Locked by:** `tests/test_gemini_client.py` and `tests/test_setup_engine.py::test_probe_gemini_uses_native_api_key_header_and_parses_models`.
+
+### BB-114 — A delayed chat reply could appear under the next prompt
+
+- **Symptom:** a completed turn sometimes showed an empty assistant bubble; after another prompt was sent, the previous turn's answer appeared under the newer prompt.
+- **Root cause:** the frontend routed SSE deltas through a module-level current assistant message id. A late event could therefore write to a newer bubble. The POST response fallback also discarded a response when its bubble was no longer the current turn.
+- **Fix:** bind SSE callbacks to the assistant bubble that opened the stream, and reconcile each completed POST response into its original bubble. Update shared streaming state only when that turn is still active.
+- **Avoid:** bind asynchronous stream callbacks and responses to the turn that opened them.
+- **Locked by:** none yet.
+
+### BB-115 — Saving routing dropped provider-specific model descriptors
+
+- **Symptom:** a configured OpenAI provider passed its connection test, but chat requests after saving routing returned HTTP 401.
+- **Root cause:** the live routing refresh rebuilt the model registry without provider adapters, so provider-specific model descriptors could fall back to a generic client without the saved credential.
+- **Avoid:** rebuild live routing model registries with adapters from the effective provider configuration.
+- **Locked by:** none yet.
+
+### BB-116 - Google Desktop OAuth used a non-supported loopback callback path
+
+- **Symptom:** Google rejected `hachi google-auth` with `redirect_uri_mismatch` for a Desktop OAuth client.
+- **Root cause:** the loopback redirect included `/callback`, while the Desktop app flow expects the loopback IP and dynamically selected port.
+- **Avoid:** use the bare `http://127.0.0.1:<port>` redirect for the Google Desktop OAuth flow.
+- **Locked by:** `tests/test_oauth.py::test_google_browser_flow_uses_desktop_loopback_redirect`.
+
+### BB-117 - Google OAuth appeared connected but its capability stayed unconfigured
+
+- **Symptom:** Integrations showed Google connected, but chat did not use Gmail tools.
+- **Root cause:** capability boot logic treated a saved OAuth token as enabled but continued to trust a stale `configured = false` value.
+- **Avoid:** derive both enabled and configured capability state from a saved OAuth connection.
+- **Locked by:** `tests/test_oauth.py::test_saved_oauth_connection_marks_capability_configured`.
+
+### BB-118 - One missing Google service scope blocked all Google tools
+
+- **Symptom:** Google sign-in succeeded, but Gmail and Calendar tools prompted for browser authentication from the gateway.
+- **Root cause:** the hub gave every service the union of all Google scopes, and OAuth required an exact grant for every scope before returning any token.
+- **Avoid:** give each Google service its own required scopes and accept a granted broader Google scope when it covers a requested narrower scope.
+- **Locked by:** `tests/test_oauth.py::test_google_oauth_accepts_a_granted_broader_calendar_scope` and `tests/test_google_tasks_planning.py::test_hub_uses_service_specific_oauth_scopes`.
 
 ### BB-129: The setup wizard's arrow-key menu never worked on Python 3.11
 
@@ -2139,6 +2186,40 @@ If nothing locks the bug yet, write "none yet" and note that a regression test s
 - Fix: both branches call `_save_key`, which goes through `persist_provider_api_key_with_fallback`: the OS keyring, verified by read-back, with the `0600` `.env` file as the fallback, and the key exported for this process either way.
 - Avoid: save a provider key only through `persist_provider_api_key_with_fallback`; don't write `.env` or `os.environ` by hand, and change the process environment only through `set_env` and its siblings in `hachi.core.config`.
 - Locked by: `tests/test_zero_config_onboarding.py::test_a_typed_key_goes_to_the_secret_store_not_a_plaintext_file` and `tests/test_zero_config_onboarding.py::test_a_gemini_key_is_saved_with_owner_only_access`.
+### BB-170: Saving routing failed while rebuilding the provider registry
+
+- Symptom: saving a model route returned an ASGI error with `ModuleNotFoundError` for `hachi.core.secret_store`.
+- Root cause: the routing hot-reload path imported the secret-store factory from a module that does not exist.
+- Avoid: import secret-store APIs through `hachi.core.security`.
+- Locked by: none yet; add a regression test when routing code is next changed.
+
+### BB-171: Ctrl+C left the dev servers running
+
+- Symptom: pressing Ctrl+C after starting `scripts/dev.ps1` left one or both dev servers running.
+- Root cause: the launcher started detached processes, then exited without managing their lifecycle.
+- Avoid: keep the dev launcher active and clean up only the process trees it starts.
+- Locked by: none yet; add a regression test when the Windows dev launcher is next changed.
+
+### BB-172: Ctrl+C handling waited on a long gateway sleep
+
+- Symptom: the gateway CLI did not respond promptly to Ctrl+C on Windows.
+- Root cause: the main thread waited for up to 60 seconds between interrupt checks.
+- Avoid: keep interruptible CLI waits short without busy looping.
+- Locked by: none yet; add a regression test when gateway shutdown code is next changed.
+
+### BB-173: GPT-5.6 function calls failed through Chat Completions
+
+- Symptom: OpenAI returned HTTP 400 for GPT-5.6 requests that included function tools, but the gateway log omitted the response body.
+- Root cause: GPT-5.6 function calls require `reasoning_effort: "none"`, and GPT-5.6 uses `max_completion_tokens` instead of the legacy `max_tokens` field.
+- Avoid: use GPT-5.6's supported reasoning effort and completion-token fields, and surface structured provider errors.
+- Locked by: none yet; add a regression test when the OpenAI-compatible client is next changed.
+
+### BB-174: Expired web sessions started a fresh chat
+
+- Symptom: after the Gateway lost a live session, the web UI created a new session and resent the next message as its first turn.
+- Root cause: the control plane recognized the stored transcript but returned `session_expired` without using the runtime's existing session rehydration path.
+- Avoid: rehydrate known sessions from their transcript before accepting a new turn.
+- Locked by: `tests/test_gateway_core_fixes.py::TestSendMessageTypedError::test_expired_session_rehydrates_before_sending`.
 
 ### BB-178: Approval cards showed a garbled arrow, and the prose check missed it
 
@@ -2238,6 +2319,48 @@ If nothing locks the bug yet, write "none yet" and note that a regression test s
 - Fix: the sort key ends with the qualified node id, so tied results always come back in the same order.
 - Avoid: when a sort can tie, end its key with a stable unique field; never let set or dict-from-set order reach output.
 - Locked by: `tests/unit/og_engine/test_search_order.py`, which checks the tie order and runs the search under four hash seeds in separate processes.
+### BB-188: Gemini routing read an unimported environment module
+
+- Symptom: starting a Gateway session failed with `NameError: name 'os' is not defined` when Gemini routing checked the OpenAI-compatible base URL.
+- Root cause: `create_llm_client` used `os.environ` without importing `os`.
+- Avoid: read provider environment settings through `read_env`.
+- Locked by: `tests/test_unofficial_providers.py::test_create_llm_client_uses_gemini_for_google_compatible_base_url`.
+
+### BB-189: Interactive delete approvals conflicted with system guidance
+
+- Symptom: the browser asked for approval to delete a file, but the agent still said deletion was not allowed.
+- Root cause: the interactive gate reused system guidance that told the agent not to delete files.
+- Avoid: tell interactive sessions to request approval before deleting, and keep the static denial guidance for non-interactive sessions.
+- Locked by: `tests/test_action_approval.py::TestInteractivePermissionGateRequireAction::test_system_prompt_tells_agent_to_ask_before_deleting`.
+
+### BB-190: PowerShell Remove-Item was launched as a native executable
+
+- Symptom: after approving a Windows delete request, the terminal tool returned `WinError 2` even though the target file existed.
+- Root cause: `run_terminal_command` executed the PowerShell alias `Remove-Item` with `shell=False` instead of handling it as a supported file operation.
+- Avoid: implement supported file operations inside the argv runner and require explicit command approval or per-target delete permission.
+- Locked by: `tests/test_phase0_security_hardening.py::test_run_terminal_command_remove_item_removes_file`, `tests/test_permission_gate_hardening.py::test_approved_remove_item_command_removes_file`, and `tests/test_permission_gate_hardening.py::test_denied_remove_item_does_not_delete_target`.
+
+### BB-191: Permission decisions differed across approval surfaces
+
+- Symptom: the TUI sent decision names the Gateway rejected, and the browser's live prompt either hid the scoped approval option or saved a global rule before allowing the current request only once.
+- Root cause: TUI, browser, and Gateway approval paths did not share the Gateway decision contract or the same scope lifetime.
+- Fix: all three surfaces use `allow_once`, `approve`, and `deny`; `approve` grants the exact requested operation and target for the current runtime session, and failed decisions leave the prompt open.
+- Avoid: pass the Gateway request ID and canonical decision through every approval surface, and make the scope lifetime explicit in the prompt.
+- Locked by: `tests/unit/tui/cockpit/test_chat_approval_modal.py`, `tests/test_cockpit_overlays.py`, `tests/test_action_approval.py`, and `frontend/src/lib/data/domains/permissionRequests.test.ts`.
+
+### BB-192: Browser permission prompts could not resolve their request
+
+- Symptom: Gateway permission denials returned immediately, and browser approval buttons could resolve a different pending request or only dismiss the prompt.
+- Root cause: Gateway sessions had no interactive permission handler, while the browser read legacy event fields and matched approval cards by display text instead of request ID.
+- Avoid: register interactive Gateway requests before waiting, and carry the event's `request_id` through the browser decision request.
+- Locked by: `tests/test_gateway_runtime_validation.py::test_gateway_permission_handler_waits_for_the_matching_request`.
+
+### BB-193: The Gemini client was missing from the public LLM package
+
+- Symptom: code importing `GeminiClient` from `hachi.core.llm` failed during test collection even though the class was implemented in `_client.py`.
+- Root cause: `GeminiClient` was omitted from the package's lazy exports and `__all__`.
+- Avoid: export new public LLM clients through `hachi.core.llm` and test the public import.
+- Locked by: `tests/test_gemini_client.py`.
 
 <!--
 When you fix a bug: add BB-N here with a one-line Avoid rule, link the locking test, and (if the constraint is subtle) drop a comment next to the code itself.

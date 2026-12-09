@@ -101,6 +101,7 @@ class GatewayControlPlane:
         ) = None,
         on_connect: Callable[[str, ConnectRequest], None] | None = None,
         on_disconnect: Callable[[str], None] | None = None,
+        rehydrate_session: Callable[[str], object | None] | None = None,
         on_chat: Callable[[str, str], str] | None = None,
         read_events: Callable[[str, int, int], list[GatewayEvent]] | None = None,
         get_session_state: Callable[[str], dict[str, Any]] | None = None,
@@ -179,6 +180,7 @@ class GatewayControlPlane:
         self._readiness_probe = readiness_probe or (lambda: (True, []))
         self._on_connect = on_connect
         self._on_disconnect = on_disconnect
+        self._rehydrate_session = rehydrate_session
         self._on_chat = on_chat
         self._read_events = read_events
         self._get_session_state = get_session_state
@@ -419,22 +421,26 @@ class GatewayControlPlane:
             raise GatewayProtocolError("session_id is required")
         with self._connections_lock:
             if normalized_session_id not in self._connections:
-                # Distinguish a known-but-expired session (has history in SQLite)
-                # from a garbage id so the frontend can recover gracefully.
-                # TODO: full session re-boot-on-resume. For now surface a typed
-                # SessionExpiredError so the caller can create a new session and optionally
-                # replay history via GET /sessions/{id}/events before continuing.
-                _known_in_db = self._is_session_in_store(normalized_session_id)
-                raise (
-                    SessionExpiredError(normalized_session_id)
-                    if _known_in_db
-                    else (
-                        GatewayProtocolError(
-                            f"Unknown session_id '{normalized_session_id}'",
-                            code="unknown_session",
-                        )
+                if not self._is_session_in_store(normalized_session_id):
+                    raise GatewayProtocolError(
+                        f"Unknown session_id '{normalized_session_id}'",
+                        code="unknown_session",
                     )
-                )
+                if len(self._connections) >= self._max_active_sessions:
+                    raise GatewayProtocolError(
+                        f"Maximum active sessions reached ({self._max_active_sessions})."
+                    )
+                if self._rehydrate_session is None or self._rehydrate_session(
+                    normalized_session_id
+                ) is None:
+                    raise SessionExpiredError(normalized_session_id)
+                self._connections[normalized_session_id] = {
+                    "client_id": "web",
+                    "surface": "web",
+                    "capabilities": [],
+                    "connected_at": _now_iso(),
+                    "owner_token_hash": None,
+                }
         if not normalized_prompt:
             raise GatewayProtocolError("prompt is required")
         if len(prompt) > self._max_prompt_chars:

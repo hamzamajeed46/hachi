@@ -71,8 +71,17 @@ describe('live run: scripted demo queue must never fire (BB-36)', () => {
     expect(useStore.getState().finished.some((f) => f.result === FAKE_RESULT)).toBe(false);
   });
 
-  it('runDenyLeash() in live mode marks done WITHOUT the hardcoded demo result', () => {
+  it('runDenyLeash() in live mode marks done after resolving the permission request', async () => {
+    useStore.getState().hydrate({
+      runLeash: {
+        requestId: 'request-1',
+        request: 'Hachi wants to delete a file',
+        action: 'E:/temp.txt',
+        why: 'Deletion requires approval.',
+      },
+    });
     useStore.getState().runDenyLeash();
+    await vi.waitFor(() => expect(useStore.getState().runDone).toBe(true));
     const state = useStore.getState();
     expect(state.runDone).toBe(true);
     // archiveRun() (which produces the fake result) must NOT have run in live mode:
@@ -87,9 +96,17 @@ describe('live run: scripted demo queue must never fire (BB-36)', () => {
     expect(state.finished.some((f) => f.result === FAKE_RESULT)).toBe(false);
   });
 
-  it('runAllowLeash() in live mode does not start the scripted mock interval', () => {
-    useStore.getState().hydrate({ runLeash: { request: 'x', action: 'y', why: 'z' } });
+  it('runAllowLeash() in live mode waits for the permission request and avoids the mock interval', async () => {
+    useStore.getState().hydrate({
+      runLeash: {
+        requestId: 'request-1',
+        request: 'Hachi wants to run a command',
+        action: 'git status',
+        why: 'The command needs approval.',
+      },
+    });
     useStore.getState().runAllowLeash();
+    await vi.waitFor(() => expect(useStore.getState().runLeash).toBeNull());
     // Live branch clears the leash + resumes streaming without scheduling runTick.
     const state = useStore.getState();
     expect(state.runLeash).toBeNull();

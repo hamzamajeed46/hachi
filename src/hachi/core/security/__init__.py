@@ -30,6 +30,7 @@ if TYPE_CHECKING:
         generate_permissions_og,
         permissions_hint,
     )
+    from hachi.core.security._permission_prompt import interactive_permission_prompt
     from hachi.core.security._rate_limit import OutboundRateLimiter, RateLimiter
     from hachi.core.security._sandbox import (
         SandboxBackend,
@@ -79,6 +80,7 @@ _EXPORTS = {
     "PermissionRequest": "_permissions",
     "generate_permissions_og": "_permissions",
     "permissions_hint": "_permissions",
+    "interactive_permission_prompt": "_permission_prompt",
     "OutboundRateLimiter": "_rate_limit",
     "RateLimiter": "_rate_limit",
     "SandboxBackend": "_sandbox",
@@ -127,6 +129,7 @@ __all__ = [
     "get_approval_registry",
     "guard_untrusted",
     "ip_is_public",
+    "interactive_permission_prompt",
     "load_allowlist",
     "outbound_redaction_disabled",
     "permissions_hint",

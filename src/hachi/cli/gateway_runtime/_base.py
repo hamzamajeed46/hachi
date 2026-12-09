@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from hachi.core.config import (
     get_hachi_paths,
 )
+from hachi.core.security import PermissionDecision, PermissionRequest, get_approval_registry
 from hachi.core.sessions import SessionStore
 from hachi.gateway.control_plane import ConnectRequest, GatewayEvent, GatewayProtocolError
 from hachi.gateway.orchestrator import AgentSession, boot_agent
@@ -31,6 +32,12 @@ def resident_worker() -> ResidentWorkerThread | None:
 #: The runtime the running gateway serves, so cold-start resume
 #: (``hachi.core.runtime.resume``) can rehydrate a session in it.
 _ACTIVE_RUNTIME: _RuntimeBase | None = None
+
+
+def _wait_for_gateway_approval(request: PermissionRequest) -> PermissionDecision:
+    registry = get_approval_registry()
+    request_id = registry.create(request)
+    return registry.wait(request_id, timeout=180.0)
 
 
 def active_runtime() -> _RuntimeBase | None:
@@ -84,7 +91,10 @@ class _RuntimeBase:
         Returns:
             A booted :class:`AgentSession` ready to receive user input.
         """
-        agent = boot_agent(resume_session_id=resume_session_id)
+        agent = boot_agent(
+            on_permission_request=_wait_for_gateway_approval,
+            resume_session_id=resume_session_id,
+        )
         # Expose the resident worker to the module-level readiness probe so it
         # can check worker liveness without coupling probe ↔ runtime instance.
         global _GATEWAY_RESIDENT_WORKER  # noqa: PLW0603

@@ -67,7 +67,15 @@ uv run hachi              # start chatting
 
 The web UI needs Node.js 22 and npm.
 
-For development, with hot reload and `/api` proxied to the gateway:
+On Windows, start the gateway and frontend from the repository root with:
+
+```powershell
+.\scripts\dev.ps1
+```
+
+The script checks that ports 8787 and 5173 are free, starts the gateway, reads its token, starts Vite in separate windows, and opens the browser UI.
+
+On macOS or Linux, start the gateway and frontend in separate terminals:
 
 ```bash
 uv run hachi gateway                          # terminal 1

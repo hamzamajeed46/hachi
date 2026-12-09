@@ -183,20 +183,31 @@ def test_list_models_returns_known_models() -> None:
 
 
 def test_create_llm_client_gemini() -> None:
-    from hachi.core.llm import OpenAICompatibleClient, create_llm_client
+    from hachi.core.llm import GeminiClient, create_llm_client
 
-    client = create_llm_client({"kind": "gemini", "model": "gemini-2.0-flash"})
-    assert isinstance(client, OpenAICompatibleClient)
-    assert "generativelanguage" in client.base_url
+    client = create_llm_client({"kind": "gemini", "model": "gemini-3.6-flash"})
+    assert isinstance(client, GeminiClient)
+    assert client.model == "gemini-3.6-flash"
 
 
 def test_create_llm_client_gemini_default_model() -> None:
-    from hachi.core.llm import OpenAICompatibleClient, create_llm_client
+    from hachi.core.llm import GeminiClient, create_llm_client
 
-    # When the generic default is left, should resolve to gemini-2.0-flash.
     client = create_llm_client({"kind": "gemini"})
-    assert isinstance(client, OpenAICompatibleClient)
-    assert client.model == "gemini-2.0-flash"
+    assert isinstance(client, GeminiClient)
+    assert client.model == "gemini-3.6-flash"
+
+
+def test_create_llm_client_uses_gemini_for_google_compatible_base_url(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "OPENAI_BASE_URL",
+        "https://generativelanguage.googleapis.com/v1beta/openai/",
+    )
+    from hachi.core.llm._client import GeminiClient, create_llm_client
+
+    client = create_llm_client({"kind": "openai", "model": "gemini-3.6-flash"})
+
+    assert isinstance(client, GeminiClient)
 
 
 def test_create_llm_client_chatgpt_web(monkeypatch) -> None:

@@ -62,11 +62,11 @@ def test_quick_setup_persists_and_reloads_gemini(tmp_path: Path) -> None:
 
     plan = service.quick_setup(kind="gemini", permission_tier="guided")
     assert plan.answers["provider"]["kind"] == "gemini"
-    assert plan.answers["provider"]["model"] == "gemini-2.0-flash"
+    assert plan.answers["provider"]["model"] == "gemini-3.6-flash"
 
     loaded = load_effective_config(paths=paths)
     assert loaded.provider.kind == "gemini"
-    assert loaded.provider.model == "gemini-2.0-flash"
+    assert loaded.provider.model == "gemini-3.6-flash"
 
 
 # ── Regression 2: apply_setup writes device-permissions.og ───────────────────
@@ -357,20 +357,47 @@ def test_probe_openai_compat_429_reports_quota_or_rate_limit() -> None:
     assert "rate" in res.message.lower() or "credit" in res.message.lower()
 
 
-def test_probe_gemini_uses_bearer_and_parses_models() -> None:
+@pytest.mark.parametrize(
+    ("kind", "base_url"),
+    [
+        ("gemini", None),
+        (
+            "openai-compatible",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        ),
+    ],
+)
+def test_probe_gemini_uses_native_api_key_header_and_parses_models(
+    kind: str,
+    base_url: str | None,
+) -> None:
     def _handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers.get("authorization") == "Bearer gm-key-1"
-        assert "generativelanguage.googleapis.com" in str(request.url)
-        return httpx.Response(200, json={"data": [{"id": "models/gemini-2.0-flash"}]})
+        assert request.headers.get("x-goog-api-key") == "gm-key-1"
+        assert request.headers.get("authorization") is None
+        assert str(request.url) == (
+            "https://generativelanguage.googleapis.com/v1beta/models"
+        )
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "name": "models/gemini-3.6-flash",
+                        "supportedGenerationMethods": ["generateContent"],
+                    }
+                ]
+            },
+        )
 
     transport = httpx.MockTransport(_handler)
     res = probe_provider_connection(
-        kind="gemini",
+        kind=kind,
+        base_url=base_url,
         api_key="gm-key-1",
         transport=transport,
     )
     assert res.ok is True
-    assert res.models == ["gemini-2.0-flash"]
+    assert res.models == ["gemini-3.6-flash"]
 
 
 def test_probe_ollama_discovers_installed_models() -> None:

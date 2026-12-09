@@ -1,7 +1,7 @@
 """ApprovalModal: leash dialog for pending approval requests.
 
 Shows the approval details (agent, action, target, why, risk, policy) and
-lets the operator decide: allow once, deny, or always allow host.
+lets the operator decide: allow once, deny, or allow the exact scope for this session.
 
 Design language: calm, non-alarming.  Copy theme: "you hold the leash."
 
@@ -59,7 +59,7 @@ class ApprovalModal(ModalScreen[None]):
     ----
     y   allow once (BRAND primary)
     n   deny
-    A   always allow host
+    A   allow this exact scope for the session
     esc deny and close
     """
 
@@ -127,7 +127,7 @@ class ApprovalModal(ModalScreen[None]):
     BINDINGS: ClassVar[list[BindingType]] = [
         ("y", "allow_once", "Allow once"),
         ("n", "deny", "Deny"),
-        ("A", "always_allow", "Always allow"),
+        ("A", "always_allow", "Allow this scope"),
         ("escape", "deny", "Deny"),
     ]
 
@@ -181,7 +181,7 @@ class ApprovalModal(ModalScreen[None]):
             with Horizontal(id="ap-buttons"):
                 yield Button("n  deny", id="btn-deny", variant="default")
                 yield Button("y  allow once", id="btn-allow", variant="default")
-                yield Button("A  always allow", id="btn-always", variant="default")
+                yield Button("A  allow scope", id="btn-always", variant="default")
 
             yield Static("  esc · deny   you hold the leash", classes="ap-footer")
 
@@ -205,15 +205,15 @@ class ApprovalModal(ModalScreen[None]):
 
     def action_allow_once(self) -> None:
         """Allow this request once and close."""
-        self._decide("allow", "allowed once")
+        self._decide("allow_once", "allowed once")
 
     def action_deny(self) -> None:
         """Deny this request and close."""
         self._decide("deny", "denied")
 
     def action_always_allow(self) -> None:
-        """Always allow this host and close."""
-        self._decide("always", "always allowed for this host")
+        """Allow this exact scope for the current session and close."""
+        self._decide("approve", "allowed for this session")
 
     # ------------------------------------------------------------------
     # Internal
@@ -223,13 +223,23 @@ class ApprovalModal(ModalScreen[None]):
         """Call decide_approval, pop the modal, and show a toast.
 
         Args:
-            action: One of ``allow``, ``deny``, ``always``.
+            action: One of ``allow_once``, ``deny``, ``approve``.
             toast_suffix: Appended to the toast message for feedback.
         """
-        self._cockpit_screen.cockpit_data.decide_approval(self._approval.id, action)
+        result = self._cockpit_screen.cockpit_data.decide_approval(self._approval.id, action)
+        if not result.get("resolved"):
+            self._cockpit_screen.notify_toast(
+                "Could not send the permission decision. Try again.",
+                color=NAVY,
+            )
+            return
         self.dismiss()
         self._cockpit_screen.notify_toast(
-            f"{self._approval.op} {toast_suffix}",
+            (
+                f"{self._approval.op} denied. Ask Hachi to retry and approve this exact request."
+                if action == "deny"
+                else f"{self._approval.op} {toast_suffix}"
+            ),
             glyph="",
             color=BRAND if action != "deny" else NAVY,
         )

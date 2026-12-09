@@ -16,6 +16,7 @@ if TYPE_CHECKING:
         _OPENAI_COMPAT_PRESETS,
         AnthropicClient,
         BaseLLMClient,
+        GeminiClient,
         LLMResponse,
         Message,
         OpenAICompatibleClient,
@@ -24,6 +25,11 @@ if TYPE_CHECKING:
         UnconfiguredLLMClient,
         create_llm_client,
         resolve_available_models,
+    )
+    from hachi.core.llm._openai_compat_options import (
+        chat_completion_reasoning_effort,
+        chat_completion_token_limit_parameter,
+        raise_for_status_with_detail,
     )
     from hachi.core.llm._cost import (
         CostTracker,
@@ -44,6 +50,7 @@ if TYPE_CHECKING:
 _EXPORTS = {
     "AnthropicClient": "_client",
     "BaseLLMClient": "_client",
+    "GeminiClient": "_client",
     "LLMResponse": "_client",
     "Message": "_client",
     "OpenAICompatibleClient": "_client",
@@ -51,6 +58,9 @@ _EXPORTS = {
     "ToolCall": "_client",
     "UnconfiguredLLMClient": "_client",
     "_OPENAI_COMPAT_PRESETS": "_client",
+    "chat_completion_reasoning_effort": "_openai_compat_options",
+    "chat_completion_token_limit_parameter": "_openai_compat_options",
+    "raise_for_status_with_detail": "_openai_compat_options",
     "create_llm_client": "_client",
     "resolve_available_models": "_client",
     "CostTracker": "_cost",
@@ -78,6 +88,7 @@ __all__ = [
     "BaseLLMClient",
     "Capability",
     "CostTracker",
+    "GeminiClient",
     "LLMResponse",
     "Message",
     "ModelDescriptor",
@@ -91,6 +102,9 @@ __all__ = [
     "TokenUsage",
     "ToolCall",
     "UnconfiguredLLMClient",
+    "chat_completion_reasoning_effort",
+    "chat_completion_token_limit_parameter",
+    "raise_for_status_with_detail",
     "clamp_nonnegative_cost_delta",
     "classify_turn_capability",
     "create_llm_client",

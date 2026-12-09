@@ -95,6 +95,31 @@ class TestSessionStateFallback:
 class TestSendMessageTypedError:
     """GatewayControlPlane.send_message raises the right typed error."""
 
+    def test_expired_session_rehydrates_before_sending(self) -> None:
+        """BB-174: a known session resumes instead of being replaced by a new chat."""
+        rehydrated: list[str] = []
+
+        def rehydrate(session_id: str) -> bool:
+            rehydrated.append(session_id)
+            return True
+
+        cp = GatewayControlPlane(
+            on_chat=lambda _sid, prompt: f"reply:{prompt}",
+            get_session_messages=lambda _sid, _limit: [
+                {"role": "user", "content": "previous turn"}
+            ],
+            rehydrate_session=rehydrate,
+        )
+
+        result = cp.send_message(session_id="expired-session-174", prompt="next turn")
+        next_result = cp.send_message(session_id="expired-session-174", prompt="third turn")
+
+        assert result["session_id"] == "expired-session-174"
+        assert result["response"] == "reply:next turn"
+        assert next_result["session_id"] == "expired-session-174"
+        assert next_result["response"] == "reply:third turn"
+        assert rehydrated == ["expired-session-174"]
+
     def test_expired_session_raises_session_expired_error(self) -> None:
         """send_message raises SessionExpiredError (not bare GatewayProtocolError) when the
         session_id is in SQLite but not in active memory."""

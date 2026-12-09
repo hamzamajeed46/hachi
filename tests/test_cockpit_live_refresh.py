@@ -171,8 +171,15 @@ class TestAutoRefreshOffline:
 class TestDecideTopOffline:
     """decide_top dispatches approval decision and shows toast via screen."""
 
-    def test_decide_top_allow_shows_toast(self) -> None:
+    def test_decide_top_allow_shows_toast(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Pressing y on approvals view calls decide_top + refreshes trust bar."""
+        from hachi.tui.cockpit.data import CockpitData
+
+        monkeypatch.setattr(
+            CockpitData,
+            "decide_approval",
+            lambda *_args, **_kwargs: {"resolved": True},
+        )
 
         async def _body() -> None:
             from hachi.tui.cockpit.app import CockpitApp
@@ -192,7 +199,7 @@ class TestDecideTopOffline:
                     original_notify(text, **kwargs)
 
                 screen.notify_toast = _spy_toast  # type: ignore[method-assign]
-                screen._handle_decide_top(screen._active_view(), "allow")
+                screen._handle_decide_top(screen._active_view(), "allow_once")
                 await pilot.pause()
 
                 assert any("allow" in t.lower() for t in toasts), (
@@ -201,8 +208,15 @@ class TestDecideTopOffline:
 
         _run(_body())
 
-    def test_decide_top_deny_shows_toast(self) -> None:
+    def test_decide_top_deny_shows_toast(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """deny action also produces a toast."""
+        from hachi.tui.cockpit.data import CockpitData
+
+        monkeypatch.setattr(
+            CockpitData,
+            "decide_approval",
+            lambda *_args, **_kwargs: {"resolved": True},
+        )
 
         async def _body() -> None:
             from hachi.tui.cockpit.app import CockpitApp

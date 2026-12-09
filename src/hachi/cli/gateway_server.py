@@ -136,7 +136,7 @@ def _wait_until_interrupted() -> None:
     """Keep process alive until Ctrl+C without busy looping."""
     sleeper = threading.Event()
     while True:
-        sleeper.wait(60.0)
+        sleeper.wait(0.5)
 
 
 def _is_loopback_host(host: str) -> bool:
@@ -419,6 +419,7 @@ def _build_gateway_control_plane(
         readiness_probe=_gateway_readiness_probe,
         on_connect=runtime.register_connection if runtime else None,
         on_disconnect=runtime.close_connection if runtime else None,
+        rehydrate_session=runtime.rehydrate_session if runtime else None,
         on_chat=runtime.chat if runtime else None,
         read_events=runtime.read_events if runtime else None,
         get_session_state=runtime.session_state if runtime else None,

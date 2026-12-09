@@ -332,7 +332,9 @@ class _ProvidersMixin(_RuntimeBase):
         """
         from hachi.core.config import load_effective_config
         from hachi.core.llm import ModelRegistry, RoutingPolicy, RoutingSnapshot
+        from hachi.core.providers.registry import ProviderRegistry
         from hachi.core.resilience import RetryPolicy
+        from hachi.core.security import create_default_secret_store
         from hachi.gateway.provider_admin import set_routing as _set_routing
         from hachi.gateway.shared_services import ProcessSharedServices
 
@@ -345,7 +347,11 @@ class _ProvidersMixin(_RuntimeBase):
             store = getattr(shared, "routing_store", None) if shared is not None else None
             if store is not None:
                 fresh_cfg = load_effective_config()
-                fresh_registry = ModelRegistry.build(fresh_cfg, None)
+                fresh_providers = ProviderRegistry.from_config(
+                    fresh_cfg,
+                    create_default_secret_store(),
+                )
+                fresh_registry = ModelRegistry.build(fresh_cfg, fresh_providers)
                 fresh_policy = RoutingPolicy.from_config(fresh_cfg)
                 if fresh_policy.auto:
                     fresh_policy = fresh_policy.derive_auto_policy(fresh_registry)

@@ -83,7 +83,8 @@ function LeashInfoBand() {
         </div>
         <div style={{ fontSize: 13, color: 'var(--hachi-muted)', lineHeight: '20px' }}>
           The leash is how you stay in control. Before Hachi runs anything risky or irreversible, it
-          pauses here and asks. You decide: allow once, always allow, or decline. Hachi never acts
+          pauses here and asks. You decide: allow once, allow this scope for the session, or
+          decline. Hachi never acts
           without your say-so on gated actions.
         </div>
       </div>
@@ -224,6 +225,7 @@ function ApprovalCard({ approval, onAllowOnce, onAlwaysAllow, onDecline }: Appro
         onAllowOnce={onAllowOnce}
         onAlwaysAllow={onAlwaysAllow}
         onDecline={onDecline}
+        showAlwaysAllow={false}
       />
     </>
   );

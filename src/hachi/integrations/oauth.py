@@ -85,6 +85,36 @@ class _CallbackState(Protocol):
     auth_code: str | None
     oauth_state: str | None
 
+_GOOGLE_SCOPE_SUPERSETS = {
+    "https://www.googleapis.com/auth/gmail.readonly": {
+        "https://www.googleapis.com/auth/gmail.modify"
+    },
+    "https://www.googleapis.com/auth/calendar.events": {
+        "https://www.googleapis.com/auth/calendar"
+    },
+    "https://www.googleapis.com/auth/calendar.readonly": {
+        "https://www.googleapis.com/auth/calendar"
+    },
+    "https://www.googleapis.com/auth/drive.file": {"https://www.googleapis.com/auth/drive"},
+    "https://www.googleapis.com/auth/documents": {
+        "https://www.googleapis.com/auth/drive",
+        "https://www.googleapis.com/auth/drive.file",
+    },
+    "https://www.googleapis.com/auth/spreadsheets": {
+        "https://www.googleapis.com/auth/drive",
+        "https://www.googleapis.com/auth/drive.file",
+    },
+    "https://www.googleapis.com/auth/tasks.readonly": {
+        "https://www.googleapis.com/auth/tasks"
+    },
+}
+
+
+def _google_scope_is_granted(scope: str, granted_scopes: set[str]) -> bool:
+    if scope in granted_scopes:
+        return True
+    return bool(_GOOGLE_SCOPE_SUPERSETS.get(scope, set()) & granted_scopes)
+
 
 class OAuthCallbackHandler(BaseHTTPRequestHandler):
     """Temporary local server to catch the OAuth redirect."""
@@ -252,8 +282,10 @@ class OAuthManager:
         token_data = self.get_token("google")
 
         # Check if the requested scopes are a subset of the granted scopes
-        granted_scopes = token_data.get("scope", "").split(" ") if token_data else []
-        scopes_satisfied = all(scope in granted_scopes for scope in scopes)
+        granted_scopes = set(token_data.get("scope", "").split()) if token_data else set()
+        scopes_satisfied = all(
+            _google_scope_is_granted(scope, granted_scopes) for scope in scopes
+        )
 
         # If we have a token, it has all required scopes, and it's not expired
         # (with a 60s clock-skew buffer), return it.
@@ -300,7 +332,7 @@ class OAuthManager:
         server = HTTPServer(("127.0.0.1", 0), OAuthCallbackHandler)
         callback = cast("_CallbackState", server)
         actual_port = server.server_address[1]
-        redirect_uri = f"http://127.0.0.1:{actual_port}/callback"
+        redirect_uri = f"http://127.0.0.1:{actual_port}"
         callback.auth_code = None
         callback.oauth_state = state
 

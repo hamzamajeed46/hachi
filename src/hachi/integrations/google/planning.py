@@ -55,7 +55,11 @@ class PlanningService(GoogleService):
     # but does not add any *new* scopes: the shared client already holds them.
     @property
     def required_scopes(self) -> list[str]:
-        return []
+        return [
+            "https://www.googleapis.com/auth/calendar.readonly",
+            "https://www.googleapis.com/auth/gmail.readonly",
+            "https://www.googleapis.com/auth/tasks.readonly",
+        ]
 
     # ------------------------------------------------------------------
     # Internal helpers (lightweight, no extra network calls)

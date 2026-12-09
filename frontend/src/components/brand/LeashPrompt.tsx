@@ -20,8 +20,9 @@ export interface LeashPromptProps {
   touches?: string[];
   /** Called when user taps "Allow once". */
   onAllowOnce: () => void;
-  /** Called when user taps "Always allow". */
+  /** Called when user taps "Allow this scope". */
   onAlwaysAllow: () => void;
+  showAlwaysAllow?: boolean;
   /** Called when user taps "Decline". */
   onDecline: () => void;
   /**
@@ -45,11 +46,11 @@ export interface LeashPromptProps {
  * Never looks like an error. Always a matter-of-fact question.
  * The caption "you hold the leash" anchors user control at the bottom.
  *
- * Button order (left→right): Decline · Allow once · Always allow.
+ * Button order (left→right): Decline · Allow once · Allow this scope.
  * Button weighting:
  *   low/medium: Decline and Allow once both outlined; neither is dominant.
  *   high: Decline is SOLID trust (the safe default is visually dominant).
- * "Always allow" is always the quiet ghost third option (arm-then-confirm).
+ * The scope choice is the quiet ghost third option (arm-then-confirm).
  *
  * Ported from design-system/components/hachi/LeashPrompt.jsx + contract §5.
  */
@@ -62,6 +63,7 @@ export function LeashPrompt({
   touches,
   onAllowOnce,
   onAlwaysAllow,
+  showAlwaysAllow = true,
   onDecline,
   countdown,
   countdownBar,
@@ -341,7 +343,7 @@ export function LeashPrompt({
 
       {/* Actions: Decline · Allow once, equal weight.
           low/medium: both outlined. high: Decline is solid trust (dominant safe default).
-          Always allow is always the quiet ghost option (arm-then-confirm via ConfirmButton).
+          Allow this scope is the quiet ghost option (arm-then-confirm via ConfirmButton).
           Resting backgrounds live in interactive.css classes (BB-76). */}
       <div data-testid={actionsTestId} style={{ display: 'flex', gap: 8 }}>
         <button
@@ -388,23 +390,25 @@ export function LeashPrompt({
         >
           Allow once
         </button>
-        <ConfirmButton
-          label="Always allow"
-          confirmLabel="Confirm always allow"
-          onConfirm={() => {
-            markSeen();
-            onAlwaysAllow();
-          }}
-          tone="neutral"
-          ariaLabel="Always allow (grants a standing permission)"
-          style={{
-            flex: 1,
-            height: 44,
-            borderRadius: 'var(--radius-md, 10px)',
-            fontFamily: 'var(--font-body, Inter, system-ui, sans-serif)',
-            fontSize: 13,
-          }}
-        />
+        {showAlwaysAllow && (
+          <ConfirmButton
+            label="Allow this scope"
+            confirmLabel="Allow this scope for session"
+            onConfirm={() => {
+              markSeen();
+              onAlwaysAllow();
+            }}
+            tone="neutral"
+            ariaLabel="Allow this exact scope for the current session"
+            style={{
+              flex: 1,
+              height: 44,
+              borderRadius: 'var(--radius-md, 10px)',
+              fontFamily: 'var(--font-body, Inter, system-ui, sans-serif)',
+              fontSize: 13,
+            }}
+          />
+        )}
       </div>
 
       {/* Footer caption */}

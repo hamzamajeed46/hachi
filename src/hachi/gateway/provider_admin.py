@@ -400,6 +400,22 @@ def test_connection(name: str) -> dict[str, Any]:
             status, _ = _get_capped(url, 8.0, anthropic_headers, limit=0)
             return {"ok": status == 200, "detail": f"HTTP {status}"}
 
+        elif kind == "gemini" or "generativelanguage.googleapis.com" in base_url:
+            api_key = _resolve_key(ps) or _resolve_key_env("GEMINI_API_KEY") or _resolve_key_env(
+                "GOOGLE_AI_API_KEY"
+            )
+            if not api_key:
+                return {"ok": False, "detail": "no API key configured"}
+            url = "https://generativelanguage.googleapis.com/v1beta/models"
+            req = urllib.request.Request(
+                url,
+                headers={"x-goog-api-key": api_key},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                status = resp.status
+            return {"ok": status == 200, "detail": f"HTTP {status}"}
+
         else:
             # OpenAI-compatible: GET {base_url}/models with Authorization header
             api_key = _resolve_key(ps)
@@ -492,8 +508,27 @@ def probe_provider(spec: dict[str, Any]) -> dict[str, Any]:
             )
             return _result(status, _parse_models(kind, body))
 
+        if kind == "gemini" or "generativelanguage.googleapis.com" in (
+            base_url or ""
+        ):
+            key = api_key or _resolve_key_env("GEMINI_API_KEY") or _resolve_key_env(
+                "GOOGLE_AI_API_KEY"
+            )
+            if not key:
+                return {"ok": False, "detail": "no API key configured", "models": []}
+            endpoint = "https://generativelanguage.googleapis.com/v1beta/models"
+            req = urllib.request.Request(
+                endpoint,
+                headers={"x-goog-api-key": key},
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                status = resp.status
+                body = resp.read(4_000_000)
+            return _result(status, _parse_models(kind, body))
+
         # OpenAI-compatible family (openai-compatible, openrouter, groq, together,
-        # deepseek, gemini): GET {base}/models with a Bearer token.
+        # deepseek): GET {base}/models with a Bearer token.
         if not api_key:
             return {"ok": False, "detail": "no API key configured", "models": []}
         endpoint = (base_url.rstrip("/") or _preset_base(kind)) + "/models"
@@ -615,6 +650,15 @@ def _parse_models(kind: str, body: bytes) -> list[str]:
             mid = m.get("name") or m.get("model") if isinstance(m, dict) else None
             if mid:
                 ids.append(str(mid))
+    elif isinstance(data, dict) and isinstance(data.get("models"), list):
+        for model in data["models"]:
+            if not isinstance(model, dict):
+                continue
+            if "generateContent" not in model.get("supportedGenerationMethods", []):
+                continue
+            mid = model.get("name")
+            if mid:
+                ids.append(str(mid).removeprefix("models/"))
     else:
         items = data.get("data") if isinstance(data, dict) else data
         if isinstance(items, list):

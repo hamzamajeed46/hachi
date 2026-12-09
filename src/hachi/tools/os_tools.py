@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from hachi.core.agent import ToolRegistry
+from hachi.tools.terminal_files import run_delete_command
 
 _HOME_ALIAS_NAMES = {"desktop", "downloads", "documents"}
 
@@ -146,6 +147,10 @@ def _raw_run_terminal_command(command: str, cwd: str = ".", timeout: int = 120) 
         # Strip .exe suffix so "mkdir.exe" and "mkdir" both match.
         executable = executable.removesuffix(".exe")
 
+        delete_result = run_delete_command(executable, argv[1:], target_cwd)
+        if delete_result is not None:
+            return delete_result
+
         if executable in {"pwd", "cd"}:
             return f"--- STDOUT ---\n{target_cwd}\n\nExit Code: 0"
 
@@ -175,43 +180,6 @@ def _raw_run_terminal_command(command: str, cwd: str = ".", timeout: int = 120) 
                 target.mkdir(parents=True, exist_ok=True)
                 created.append(str(target))
             return f"--- STDOUT ---\nCreated: {', '.join(created)}\n\nExit Code: 0"
-
-        if executable in {"rmdir", "rd"}:
-            if len(argv) < 2:
-                return "Error: rmdir requires a directory argument."
-            target = Path(argv[-1])
-            if not target.is_absolute():
-                target = target_cwd / target
-            target = target.resolve()
-            if not target.exists():
-                return f"Error: '{target}' does not exist."
-            if not target.is_dir():
-                return f"Error: '{target}' is not a directory."
-            recursive = any(a in {"-r", "-rf", "/s", "/q"} for a in argv[1:])
-            if recursive:
-                shutil.rmtree(target)
-            else:
-                target.rmdir()
-            return f"--- STDOUT ---\nRemoved: {target}\n\nExit Code: 0"
-
-        if executable in {"rm", "del", "erase"}:
-            if len(argv) < 2:
-                return "Error: rm requires at least one argument."
-            recursive = any(a in {"-r", "-rf", "-f"} for a in argv[1:])
-            targets = [a for a in argv[1:] if not a.startswith("-")]
-            removed = []
-            for t in targets:
-                p = Path(t) if Path(t).is_absolute() else target_cwd / t
-                p = p.resolve()
-                if p.is_dir() and recursive:
-                    shutil.rmtree(p)
-                    removed.append(str(p))
-                elif p.is_file():
-                    p.unlink()
-                    removed.append(str(p))
-                else:
-                    return f"Error: '{p}' does not exist or is a directory (use -r to remove dirs)."
-            return f"--- STDOUT ---\nRemoved: {', '.join(removed)}\n\nExit Code: 0"
 
         if executable in {"cp", "copy"}:
             if len(argv) < 3:
@@ -509,6 +477,18 @@ def _make_guarded_run_terminal(gate: Any):
 
         if argv:
             executable_stem = Path(argv[0].strip("\"'")).stem.lower().removesuffix(".exe")
+            command_approved = cmd_result.reason in {
+                "Allowed once by operator.",
+                "Approved for session by operator.",
+            }
+            delete_result = run_delete_command(
+                executable_stem,
+                argv[1:],
+                Path(cwd).resolve(),
+                None if command_approved else gate,
+            )
+            if delete_result is not None:
+                return delete_result
             if executable_stem in _CAT_STEMS:
                 effective_cwd = Path(cwd).resolve()
                 for token in argv[1:]:

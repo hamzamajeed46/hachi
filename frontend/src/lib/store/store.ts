@@ -9,6 +9,7 @@ import { persist, createJSONStorage } from 'zustand/middleware';
 import { USE_MOCKS, registerReconnectCallback } from '../data/client';
 import {
   allowLeashLive,
+  allowScopeLeashLive,
   denyLeashLive,
   newSessionLive,
   startTaskLive,
@@ -214,7 +215,7 @@ interface State {
   runLines: { text: string; tone?: string }[];
   runStreaming: boolean;
   runDone: boolean;
-  runLeash: { request: string; action: string; why: string } | null;
+  runLeash: { requestId?: string; request: string; action: string; why: string } | null;
   runSpent: number;
   runPack: RunPackMember[];
   runSteps: { label: string; state: string }[];
@@ -1377,40 +1378,28 @@ export const useStore = create<State & Actions>()(
         },
 
         icAlwaysAllow: () => {
-          // Always-allow: persist to gateway via POST /sessions/{id}/permissions/always-allow
-          // then fall through to the same optimistic path as icAllow.
-          const _ic = get().inContext;
-          if (!_ic) return;
-
           if (get().dataMode === 'live') {
-            // Persist always-allow rule to the gateway; report a failure to the user.
-            void (async () => {
-              try {
-                await apiSend('POST', `/sessions/current/permissions/always-allow`, {
-                  request: _ic.request,
-                  action: _ic.action,
-                });
-                // On success, let the live stream continue as "allow once" would
-                void allowLeashLive();
-                toast("Always allowed. Hachi won't ask again for this", 'success');
-              } catch {
-                // Endpoint returned an error: tell the user, don't silently proceed
-                toast('Could not save always-allow rule. Please try again', 'blocked');
-              }
-            })();
+            void allowScopeLeashLive().then((resolved) => {
+              if (resolved) toast('Allowed this scope for the session.', 'success');
+            });
             return;
           }
 
-          // Mock mode: same visual path as icAllow + show a different toast
           get().icAllow();
-          toast("Always allowed. Hachi won't ask again for this", 'success');
+          toast('Allowed this scope for the session.', 'success');
         },
 
         icDeny: () => {
           // Live mode: abort stream (user declined permission)
           if (get().dataMode === 'live') {
-            void denyLeashLive();
-            toast('Stayed put. Hachi is resting', 'success');
+            void denyLeashLive().then((resolved) => {
+              if (resolved) {
+                toast(
+                  'Denied. Ask Hachi to retry and approve this exact request to continue.',
+                  'success',
+                );
+              }
+            });
             return;
           }
 
@@ -1635,13 +1624,16 @@ export const useStore = create<State & Actions>()(
         runAllowLeash: () => {
           // Live mode: route approval through the gateway
           if (get().dataMode === 'live') {
-            set((s) => ({
-              runLeash: null,
-              runStreaming: true,
-              runLines: [...s.runLines, { text: '✓ allowed, continuing', tone: 'success' }],
-            }));
-            void allowLeashLive();
-            toast('On it. Hachi is working', 'working');
+            const requestId = get().runLeash?.requestId;
+            void allowLeashLive(requestId).then((resolved) => {
+              if (!resolved) return;
+              set((s) => ({
+                runLeash: null,
+                runStreaming: true,
+                runLines: [...s.runLines, { text: '✓ allowed, continuing', tone: 'success' }],
+              }));
+              toast('On it. Hachi is working', 'working');
+            });
             return;
           }
 
@@ -1660,40 +1652,25 @@ export const useStore = create<State & Actions>()(
           const rl = get().runLeash;
           if (get().dataMode === 'live') {
             if (rl) {
-              // Persist the always-allow rule; report a failure to the user
               void (async () => {
                 try {
-                  await apiSend('POST', `/sessions/current/permissions/always-allow`, {
-                    request: rl.request,
-                    action: rl.action,
-                  });
+                  const resolved = await allowScopeLeashLive(rl.requestId);
+                  if (!resolved) return;
                   set((s) => ({
                     runLeash: null,
                     runStreaming: true,
                     runLines: [
                       ...s.runLines,
-                      { text: '✓ always allowed, continuing', tone: 'success' },
+                      { text: '✓ allowed for this session, continuing', tone: 'success' },
                     ],
                   }));
-                  void allowLeashLive();
-                  toast("Saved. Hachi won't ask again for this", 'success');
+                  toast('Allowed this scope for the session.', 'success');
                 } catch {
-                  // Endpoint returned an error: tell the user
-                  toast('Could not save always-allow rule. Please try again', 'blocked');
+                  toast('Could not send the permission decision. Try again.', 'blocked');
                 }
               })();
             } else {
-              // No leash context: allow without saving a rule
-              set((s) => ({
-                runLeash: null,
-                runStreaming: true,
-                runLines: [
-                  ...s.runLines,
-                  { text: '✓ always allowed, continuing', tone: 'success' },
-                ],
-              }));
-              void allowLeashLive();
-              toast("Saved. Hachi won't ask again for this", 'success');
+              toast('This permission request cannot be resolved. Try again.', 'blocked');
             }
             return;
           }
@@ -1703,29 +1680,32 @@ export const useStore = create<State & Actions>()(
           set((s) => ({
             runLeash: null,
             runStreaming: true,
-            runLines: [...s.runLines, { text: '✓ always allowed, posting now', tone: 'success' }],
+            runLines: [...s.runLines, { text: '✓ allowed for this session, posting now', tone: 'success' }],
           }));
           clearRunIv();
           _runIv = setInterval(() => runTick(), 1100);
-          toast("Saved. Hachi won't ask again for this", 'success');
+          toast('Allowed this scope for the session.', 'success');
         },
 
         runDenyLeash: () => {
           // Live mode: abort the stream and mark done
           if (get().dataMode === 'live') {
-            const s = get();
-            set({
-              runLeash: null,
-              runStreaming: false,
-              runDone: true,
-              runLines: [...s.runLines, { text: '✗ denied. Hachi is resting', tone: 'danger' }],
-              runPack: s.runPack.map((p) => ({
-                ...p,
-                status: p.status === 'working' ? ('done' as const) : p.status,
-              })),
+            const requestId = get().runLeash?.requestId;
+            void denyLeashLive(requestId).then((resolved) => {
+              if (!resolved) return;
+              const s = get();
+              set({
+                runLeash: null,
+                runStreaming: false,
+                runDone: true,
+                runLines: [...s.runLines, { text: '✗ denied. Hachi is resting', tone: 'danger' }],
+                runPack: s.runPack.map((p) => ({
+                  ...p,
+                  status: p.status === 'working' ? ('done' as const) : p.status,
+                })),
+              });
+              toast('Denied. Ask Hachi to retry and approve this exact request to continue.', 'success');
             });
-            void denyLeashLive();
-            toast('Stayed put. Hachi is resting', 'success');
             return;
           }
 

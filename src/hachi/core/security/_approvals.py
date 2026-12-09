@@ -181,9 +181,7 @@ class PendingApprovalRegistry:
         decision with rationale ``"approval timed out"`` is returned, so the
         tool can distinguish a timeout from an explicit user deny.
 
-        On a successful signal the entry is **not** removed here. Callers must
-        call :meth:`_cleanup` after consuming the decision (``RegistryApprover``
-        does this immediately after ``wait`` returns).
+        On a successful signal the entry is removed after its decision is read.
 
         Args:
             request_id: ID previously returned by :meth:`create`.
@@ -204,6 +202,7 @@ class PendingApprovalRegistry:
             return PermissionDecision(action="deny", rationale="approval timed out")
         decision = entry.decision
         assert decision is not None  # event is set only after assignment
+        self._cleanup(request_id)
         return decision
 
     async def wait_async(self, request_id: str, timeout: float) -> PermissionDecision:
@@ -315,6 +314,8 @@ class HandlerApprover:
         """
         self._handler = handler
         self._emit = emit
+        self._approved_scopes: set[tuple[str, str, str]] = set()
+        self._scope_lock = threading.Lock()
 
     def require(self, action: str, summary: str, detail: str = "") -> tuple[bool, str]:
         """Call the TUI handler and return ``(approved, reason)``.
@@ -324,6 +325,11 @@ class HandlerApprover:
             summary: Human-readable action summary.
             detail:  Optional extended context.
         """
+        scope = ("action", action, summary)
+        with self._scope_lock:
+            if scope in self._approved_scopes:
+                return (True, "Approved for current runtime session.")
+
         request = PermissionRequest(
             request_id=uuid.uuid4().hex,
             operation="action",
@@ -362,9 +368,18 @@ class HandlerApprover:
             },
         )
 
-        if decision.action in ("approve", "allow_once"):
+        if decision.action == "approve":
+            with self._scope_lock:
+                self._approved_scopes.add(scope)
+            return (True, decision.rationale or "Approved for current runtime session.")
+        if decision.action == "allow_once":
             return (True, decision.rationale or "approved")
-        return (False, decision.rationale or "denied by operator")
+        reason = decision.rationale or "You denied this request."
+        return (
+            False,
+            f"{reason} The requested action was blocked. "
+            "Ask Hachi to retry and approve this exact request to continue.",
+        )
 
 
 class RegistryApprover:
@@ -454,7 +469,12 @@ class RegistryApprover:
         """Convert a :class:`PermissionDecision` to the ``(approved, reason)`` tuple."""
         if decision.action in ("approve", "allow_once"):
             return (True, decision.rationale or "approved")
-        return (False, decision.rationale or "denied")
+        reason = decision.rationale or "You denied this request."
+        return (
+            False,
+            f"{reason} The requested action was blocked. "
+            "Ask Hachi to retry and approve this exact request to continue.",
+        )
 
     # ── Public API ──
 
@@ -474,8 +494,6 @@ class RegistryApprover:
         """
         request_id = self._build_and_park(action, summary, detail)
         decision = self._registry.wait(request_id, self._timeout)
-        # _cleanup is called by wait() on timeout; call it here on the normal path.
-        self._registry._cleanup(request_id)
         self._emit_decided(request_id, action, summary, decision)
         return self._decision_to_result(decision)
 
@@ -497,7 +515,5 @@ class RegistryApprover:
         """
         request_id = self._build_and_park(action, summary, detail)
         decision = await self._registry.wait_async(request_id, self._timeout)
-        # _cleanup is called by wait_async() on timeout; call it here on the normal path.
-        self._registry._cleanup(request_id)
         self._emit_decided(request_id, action, summary, decision)
         return self._decision_to_result(decision)

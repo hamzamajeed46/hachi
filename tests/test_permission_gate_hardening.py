@@ -8,6 +8,8 @@ import pytest
 from hachi.core.agent import ToolRegistry
 from hachi.core.security._permissions import (
     _DEFAULT_BLOCKED,
+    InteractivePermissionGate,
+    PermissionDecision,
     PermissionGate,
     generate_permissions_og,
 )
@@ -381,6 +383,60 @@ def test_write_and_delete_operation_flags_enforced(tmp_path: Path) -> None:
     assert "Write operations are disabled" in denied_write.reason
     assert denied_delete.allowed is False
     assert "Delete operations are disabled" in denied_delete.reason
+
+
+def test_approved_remove_item_command_removes_file(tmp_path: Path) -> None:
+    target = tmp_path / "allowed" / "remove-me.txt"
+    target.parent.mkdir(parents=True)
+    target.write_text("content", encoding="utf-8")
+    decisions = iter(("allow_once",))
+    requests = []
+    gate = InteractivePermissionGate(
+        PermissionGate(_write_permissions_file(tmp_path)),
+        approval_handler=lambda request: (
+            requests.append(request) or PermissionDecision(action=next(decisions))
+        ),
+    )
+    registry = ToolRegistry()
+    register_os_tools(registry, gate=gate)
+
+    result = registry._tools["run_terminal_command"](
+        command=f'Remove-Item -LiteralPath "{target}"'
+    )
+
+    assert "Exit Code: 0" in result
+    assert not target.exists()
+    assert [request.operation for request in requests] == ["execute"]
+
+
+def test_denied_remove_item_does_not_delete_target(tmp_path: Path) -> None:
+    target = tmp_path / "allowed" / "keep-me.txt"
+    target.parent.mkdir(parents=True)
+    target.write_text("content", encoding="utf-8")
+    permissions_file = _write_permissions_file(tmp_path)
+    content = permissions_file.read_text(encoding="utf-8")
+    permissions_file.write_text(
+        content.replace("allowed_commands=dir", "allowed_commands=Remove-Item, dir", 1),
+        encoding="utf-8",
+    )
+    decisions = iter(("deny",))
+    requests = []
+    gate = InteractivePermissionGate(
+        PermissionGate(permissions_file),
+        approval_handler=lambda request: (
+            requests.append(request) or PermissionDecision(action=next(decisions))
+        ),
+    )
+    registry = ToolRegistry()
+    register_os_tools(registry, gate=gate)
+
+    result = registry._tools["run_terminal_command"](
+        command=f'Remove-Item -LiteralPath "{target}"'
+    )
+
+    assert "Permission Denied" in result
+    assert target.exists()
+    assert [request.operation for request in requests] == ["delete"]
 
 
 def test_timeout_bound_long_running_command_is_terminated(tmp_path: Path) -> None:

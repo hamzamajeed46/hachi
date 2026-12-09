@@ -1130,9 +1130,15 @@ class ExecutionLoop:
                     self._partial_text.append(response.content)
 
                 for tc in response.tool_calls:
-                    assistant_content.append(
-                        {"type": "tool_use", "id": tc.id, "name": tc.name, "input": tc.input}
-                    )
+                    tool_use = {
+                        "type": "tool_use",
+                        "id": tc.id,
+                        "name": tc.name,
+                        "input": tc.input,
+                    }
+                    if tc.provider_data:
+                        tool_use["provider_data"] = tc.provider_data
+                    assistant_content.append(tool_use)
 
                 if not assistant_content:
                     # Empty response with no tool calls means the LLM stopped

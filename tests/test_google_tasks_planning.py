@@ -414,3 +414,34 @@ def test_hub_includes_tasks_and_planning_tools() -> None:
     assert "google_create_task" in names
     assert "google_plan_my_day" in names
     assert "google_create_recurring_event" in names
+
+
+def test_hub_uses_service_specific_oauth_scopes() -> None:
+    from unittest.mock import patch
+
+    from hachi.integrations.google import GoogleIntegrationHub
+
+    created_clients = []
+
+    class _FakeGoogleHTTPClient:
+        def __init__(self, scopes):
+            self.scopes = scopes
+            self.approver = None
+            created_clients.append(self)
+
+    with patch("hachi.integrations.google.GoogleHTTPClient", _FakeGoogleHTTPClient):
+        hub = GoogleIntegrationHub()
+
+    service_clients = {type(service).__name__: service.client for service in hub._services}
+
+    assert service_clients["GmailService"].scopes == [
+        "https://www.googleapis.com/auth/gmail.modify"
+    ]
+    assert service_clients["CalendarService"].scopes == [
+        "https://www.googleapis.com/auth/calendar.events",
+        "https://www.googleapis.com/auth/calendar.readonly",
+    ]
+    assert service_clients["ContactsService"].scopes == [
+        "https://www.googleapis.com/auth/contacts"
+    ]
+    assert len(created_clients) > len(hub._services)

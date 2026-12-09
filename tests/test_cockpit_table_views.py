@@ -334,7 +334,7 @@ def test_approvals_view_empty_text_when_no_approvals() -> None:
 
 
 def test_approvals_view_decide_top_refreshes() -> None:
-    """decide_top('allow') calls decide_approval and re-populates without raising."""
+    """decide_top('allow_once') calls decide_approval and re-populates without raising."""
 
     async def _body() -> None:
         from hachi.tui.cockpit.app import CockpitApp
@@ -348,7 +348,7 @@ def test_approvals_view_decide_top_refreshes() -> None:
             await pilot.pause()
             table = view.query_one("#approvals-table", CockpitTable)
             before_rows = len(table._rows)
-            view.decide_top("allow")
+            view.decide_top("allow_once")
             await pilot.pause()
             # offline: same placeholder data, same count
             assert len(table._rows) == before_rows
@@ -392,7 +392,7 @@ def test_approvals_view_inspector_actions() -> None:
             await pilot.pause()
             table = view.query_one("#approvals-table", CockpitTable)
             tokens = {a.action for a in table._inspector_actions}
-            assert {"allow", "deny", "always"}.issubset(tokens)
+            assert {"allow_once", "deny", "approve"}.issubset(tokens)
 
     _run(_body())
 

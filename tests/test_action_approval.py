@@ -137,6 +137,23 @@ class TestInteractivePermissionGateRequireAction:
         assert result.allowed is True
         assert "approved" in result.reason.lower()
 
+    def test_approve_remembers_only_the_exact_action_scope(self, tmp_path: Path) -> None:
+        calls: list[str] = []
+        base = _make_gate(tmp_path, tier="guided")
+        gate = InteractivePermissionGate(
+            base_gate=base,
+            approval_handler=lambda request: (
+                calls.append(request.target)
+                or PermissionDecision(action="approve", rationale="approved by test")
+            ),
+            event_emitter=_noop_emit,
+        )
+
+        assert gate.require_action("send_email", "Notify team").allowed
+        assert gate.require_action("send_email", "Notify team").allowed
+        assert gate.require_action("send_email", "Notify finance").allowed
+        assert calls == ["Notify team", "Notify finance"]
+
     def test_allow_once_returns_allowed_true(self, tmp_path: Path) -> None:
         gate = self._make_interactive(tmp_path, "allow_once", "one-time allow")
         result = gate.require_action("delete_event", "Delete cancelled meeting")
@@ -161,6 +178,14 @@ class TestInteractivePermissionGateRequireAction:
         assert "permission.requested" in names
         assert "permission.decided" in names
 
+    def test_system_prompt_tells_agent_to_ask_before_deleting(self, tmp_path: Path) -> None:
+        gate = self._make_interactive(tmp_path, "allow_once")
+
+        prompt = gate.get_system_prompt_injection()
+
+        assert "Delete operations require user approval." in prompt
+        assert "Delete Operations: DISABLED" not in prompt
+
 
 # ==========================================
 # HandlerApprover
@@ -176,6 +201,21 @@ class TestHandlerApprover:
         ok, reason = approver.require("send_email", "Send invoice")
         assert ok is True
         assert "approved" in reason.lower()
+
+    def test_approve_remembers_only_the_exact_action_scope(self) -> None:
+        requests: list[str] = []
+        approver = HandlerApprover(
+            handler=lambda request: (
+                requests.append(request.target)
+                or PermissionDecision(action="approve", rationale="approved")
+            ),
+            emit=_noop_emit,
+        )
+
+        assert approver.require("send_email", "Send invoice")[0]
+        assert approver.require("send_email", "Send invoice")[0]
+        assert approver.require("send_email", "Send receipt")[0]
+        assert requests == ["Send invoice", "Send receipt"]
 
     def test_allow_once_maps_to_true(self) -> None:
         approver = HandlerApprover(

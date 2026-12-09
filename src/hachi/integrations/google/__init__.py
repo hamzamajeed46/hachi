@@ -66,18 +66,21 @@ class GoogleIntegrationHub:
         # Wire the session approver so all destructive leaf tools can gate actions.
         self.client.approver = approver
 
-        # 3. Fully initialize services with the working client
-        self._services = [
-            GmailService(client=self.client),
-            CalendarService(client=self.client),
-            DriveService(client=self.client),
-            DocsService(client=self.client),
-            SheetsService(client=self.client),
-            ContactsService(client=self.client),
-            MeetService(client=self.client),
-            TasksService(client=self.client),
-            PlanningService(client=self.client),
-        ]
+        self._services = []
+        for service in (
+            gmail,
+            calendar,
+            drive,
+            docs,
+            sheets,
+            contacts,
+            meet,
+            tasks,
+            planning,
+        ):
+            client = GoogleHTTPClient(scopes=service.required_scopes)
+            client.approver = approver
+            self._services.append(type(service)(client=client))
 
     def register_tools(self, registry: ToolRegistry) -> None:
         """

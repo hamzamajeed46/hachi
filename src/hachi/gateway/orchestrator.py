@@ -309,17 +309,17 @@ def _build_capability_registry(config: dict[str, Any]) -> CapabilityRegistry:
         if not isinstance(payload, dict):
             return False, False
         enabled = bool(payload.get("enabled", False))
-        # BB-11: if the config flag is off but the user already connected via the web UI
-        # (token stored under "oauth2.<cap_id>"), treat the capability as enabled so
-        # tools are registered without requiring a manual config edit or re-auth.
-        if not enabled:
-            try:
-                from hachi.integrations.oauth_flow import OAuthTokenStore
+        connected = False
+        try:
+            from hachi.integrations.oauth_flow import OAuthTokenStore
 
-                enabled = OAuthTokenStore().is_connected(cap_id)
-            except Exception:
-                pass
-        return enabled, bool(payload.get("configured", False))
+            connected = OAuthTokenStore().is_connected(cap_id)
+        except Exception:
+            pass
+        return (
+            enabled or connected,
+            bool(payload.get("configured", False)) or connected,
+        )
 
     google_enabled, google_configured = cap_flags("google")
     slack_enabled, slack_configured = cap_flags("slack")

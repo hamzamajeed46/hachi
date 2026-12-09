@@ -200,13 +200,13 @@ class CockpitData:
     ) -> dict[str, object]:
         """Decide on an approval request.
 
-        *action* must be one of: 'allow', 'deny', 'always'.
-        Returns the raw API response dict, or {} on error.
+        *action* must be one of: 'allow_once', 'deny', 'approve'.
+        Returns the raw API response dict, or ``{"resolved": False}`` on error.
         """
         return self._call(
             f"decide_approval({request_id!r}, {action!r})",
             lambda client: client.decide_approval(request_id, action, rationale=rationale),
-            dict,
+            lambda: {"resolved": False},
         )
 
     # ------------------------------------------------------------------

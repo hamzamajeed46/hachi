@@ -6,7 +6,10 @@ from types import SimpleNamespace
 import pytest
 
 from hachi.cli.gateway_runtime import _InProcessGatewayRuntime
+from hachi.cli.gateway_runtime._base import _wait_for_gateway_approval
 from hachi.core.events import RuntimeEvent, RuntimeReadModelStore
+from hachi.core.security import PermissionDecision, PermissionRequest
+from hachi.core.security._approvals import PendingApprovalRegistry
 from hachi.gateway.control_plane import GatewayProtocolError
 
 
@@ -98,6 +101,68 @@ def test_runtime_events_are_scoped_per_session(monkeypatch) -> None:
 
     assert any(event.payload.get("text") == "private-from-a" for event in a_events)
     assert all(event.payload.get("text") != "private-from-a" for event in b_events)
+
+
+def test_gateway_permission_handler_waits_for_the_matching_request(monkeypatch) -> None:
+    class SignaledRegistry(PendingApprovalRegistry):
+        def __init__(self) -> None:
+            super().__init__()
+            self.created = threading.Event()
+
+        def create(self, request: PermissionRequest) -> str:
+            request_id = super().create(request)
+            self.created.set()
+            return request_id
+
+    registry = SignaledRegistry()
+    monkeypatch.setattr(
+        "hachi.cli.gateway_runtime._base.get_approval_registry", lambda: registry
+    )
+    request = PermissionRequest(
+        request_id="request-a",
+        operation="read",
+        tool="filesystem",
+        target="E:/private.txt",
+        reason="Path is outside allowed folders.",
+        policy_summary="sandbox",
+    )
+    result: list[PermissionDecision] = []
+    worker = threading.Thread(target=lambda: result.append(_wait_for_gateway_approval(request)))
+
+    worker.start()
+    assert registry.created.wait(timeout=1)
+    assert registry.list_pending() == [
+        {
+            "request_id": "request-a",
+            "operation": "read",
+            "tool": "filesystem",
+            "target": "E:/private.txt",
+            "reason": "Path is outside allowed folders.",
+            "policy_summary": "sandbox",
+        }
+    ]
+    assert registry.resolve("request-a", PermissionDecision(action="allow_once"))
+    worker.join(timeout=1)
+
+    assert not worker.is_alive()
+    assert result == [PermissionDecision(action="allow_once")]
+    assert registry.list_pending() == []
+
+
+def test_gateway_agent_boot_uses_interactive_permission_handler(monkeypatch) -> None:
+    captured: dict[str, object] = {}
+    agent = _StoreBackedAgent()
+
+    def fake_boot_agent(**kwargs):
+        captured.update(kwargs)
+        return agent
+
+    monkeypatch.setattr("hachi.cli.gateway_runtime._base.boot_agent", fake_boot_agent)
+    runtime = _InProcessGatewayRuntime()
+
+    runtime._boot_session_agent("session-a")
+
+    assert captured["on_permission_request"] is _wait_for_gateway_approval
 
 
 def test_runtime_events_remain_isolated_under_parallel_sessions(monkeypatch) -> None:

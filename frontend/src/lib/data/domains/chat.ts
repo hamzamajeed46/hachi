@@ -14,7 +14,8 @@ import { apiGet, apiSend, USE_MOCKS, isNetworkError, ApiError } from '../client'
 import { streamSSE } from '../sse';
 import { registerLoader } from '../live';
 import { useStore } from '../../store/store';
-import { approveFirstMatching, denyFirstMatching, loadApprovals } from './approvals';
+import { loadApprovals } from './approvals';
+import { presentPermissionRequest, resolvePermissionRequest } from './permissionRequests';
 import { loadDailySpend } from './spend';
 import { ensureNotificationPermission, notifyApprovalPending } from '../../notifications';
 import type { Session, ActionCard } from '../types';
@@ -55,6 +56,7 @@ let _sseAbort: AbortController | null = null;
 // Guards against a stale/previous stream writing into the active session's store
 // (the "Aditya Dhanraj" cross-session leak scenario).
 let _streamSessionId: string | null = null;
+let _activeStreamMsgId: number | null = null;
 // Highest event sequence consumed so far. Persists ACROSS turns: the session is
 // reused, and the gateway stream replays every event after this cursor, so each
 // new turn must resume from the last consumed sequence. Otherwise turn 2 would
@@ -359,6 +361,7 @@ async function ensureSession(): Promise<string> {
 
 /** Cancel the current SSE stream (e.g. on stopStreaming). */
 function abortSse(): void {
+  _activeStreamMsgId = null;
   if (_sseAbort) {
     _sseAbort.abort();
     _sseAbort = null;
@@ -611,28 +614,9 @@ function handleSseMessage(eventType: string, payload: Record<string, unknown>): 
     }
 
     case 'permission.requested': {
-      const request =
-        typeof payload.request === 'string' ? payload.request : 'Permission requested';
-      const action = typeof payload.action === 'string' ? payload.action : '';
-      const why = typeof payload.why === 'string' ? payload.why : '';
-      const msgId = _hachiMsgId ?? 0;
-      store.hydrate({
-        inContext: { msgId, request, action, why },
-      });
-      // M10: notify the user if they've switched to another tab
-      notifyApprovalPending(request);
-      // Also refresh the formal approvals list from the authoritative registry
-      // (GET /approvals) so the Leash screen shows this request in real time with
-      // its REAL request_id, so it is approvable there as well as inline. The
-      // backend registers the pending request as it blocks on the approval
-      // handler, so by the time this SSE event reaches the browser the registry
-      // entry exists.
-      void loadApprovals();
-      if (isLive) {
-        // Also surface on the run view
-        store.hydrate({ runLeash: { request, action, why }, runStreaming: false });
-        _textLineActive = false;
-      }
+      presentPermissionRequest(payload, _hachiMsgId ?? 0, isLive);
+      notifyApprovalPending(String(payload.target ?? 'Permission requested'));
+      if (isLive) _textLineActive = false;
       break;
     }
 
@@ -752,6 +736,7 @@ export async function startTaskLive(
   void ensureNotificationPermission();
 
   _hachiMsgId = hachiMsgId;
+  _activeStreamMsgId = hachiMsgId;
 
   // Initialize the run slice for this turn (live mode only).
   // Also clears runLines/runPack so the previous turn's entries don't persist.
@@ -783,6 +768,7 @@ export async function startTaskLive(
   try {
     sessionId = await ensureSession();
   } catch {
+    _activeStreamMsgId = null;
     useStore.getState().setReconnecting(true);
     useStore.getState().hydrate({ streaming: false });
     return;
@@ -824,21 +810,27 @@ export async function startTaskLive(
     signal,
   )
     .then((res) => {
-      // If SSE didn't deliver a completed event (e.g. gateway closed stream early),
-      // use the blocking response as the final text.
-      const store = useStore.getState();
-      if (store.streaming && _hachiMsgId === hachiMsgId) {
-        // SSE stream is still open but we already have the full reply:
-        // fill it in and end streaming.
-        const msgs = store.messages;
-        const msg = msgs.find((m) => m.id === hachiMsgId);
-        if (msg && msg.text === '' && res.response) {
-          store.hydrate({
-            messages: msgs.map((m) => (m.id === hachiMsgId ? { ...m, text: res.response } : m)),
-            streaming: false,
-          });
-          _hachiMsgId = null;
+      const isCurrentTurn = _hachiMsgId === hachiMsgId;
+
+      if (res.response) {
+        if (isCurrentTurn) {
+          resetDeltaBuffer();
         }
+
+        const currentMessages = useStore.getState().messages;
+        const message = currentMessages.find((item) => item.id === hachiMsgId);
+        if (message && message.text !== res.response) {
+          useStore.getState().hydrate({
+            messages: currentMessages.map((item) =>
+              item.id === hachiMsgId ? { ...item, text: res.response } : item,
+            ),
+          });
+        }
+      }
+
+      if (isCurrentTurn) {
+        _hachiMsgId = null;
+        useStore.getState().hydrate({ streaming: false });
       }
     })
     .catch(async (err: unknown) => {
@@ -931,6 +923,10 @@ export async function startTaskLive(
       `/sessions/${sessionId}/stream`,
       {
         onMessage: (msg) => {
+          if (_activeStreamMsgId !== hachiMsgId) {
+            return;
+          }
+
           // Advance the persistent cursor so the NEXT turn resumes past here.
           if (msg.id) _cursor = Math.max(_cursor, parseInt(msg.id, 10) || _cursor);
 
@@ -947,6 +943,10 @@ export async function startTaskLive(
           handleSseMessage(eventType, payload);
         },
         onError: (err) => {
+          if (_activeStreamMsgId !== hachiMsgId) {
+            return;
+          }
+
           // Only treat real network failures as "reconnecting".
           // HTTP-level errors (already decoded as ApiError with status>0) are
           // surfaced as an error state, not a reconnect spinner.
@@ -957,6 +957,11 @@ export async function startTaskLive(
           flushDeltaBufferSync();
         },
         onClose: () => {
+          if (_activeStreamMsgId !== hachiMsgId) {
+            return;
+          }
+          _activeStreamMsgId = null;
+
           // Flush remaining buffered text before marking streaming done.
           flushDeltaBufferSync();
           // Stream closed: if still "streaming", end it
@@ -1017,35 +1022,39 @@ export function abortSseLive(): void {
 //    and signal the gateway (fire-and-forget approval).
 // ============================================================
 
-export async function allowLeashLive(): Promise<void> {
-  const store = useStore.getState();
-  const ic = store.inContext;
-  if (!ic) return;
-  // Clear the leash immediately (optimistic UI update)
-  store.hydrate({ inContext: null });
-  // Best-effort: POST the decision to the gateway so the backend unblocks.
-  // We match by request text since InContextLeash carries no request_id.
-  // Errors are soft: the SSE stream continues regardless.
-  try {
-    await approveFirstMatching(ic.request);
-  } catch {
-    // Gateway POST failed. SSE stream continues; decision is best-effort
-  }
+export async function allowLeashLive(requestId?: string): Promise<boolean> {
+  return resolveLeashLive('allow_once', requestId);
 }
 
-export async function denyLeashLive(): Promise<void> {
+export async function allowScopeLeashLive(requestId?: string): Promise<boolean> {
+  return resolveLeashLive('approve', requestId);
+}
+
+export async function denyLeashLive(requestId?: string): Promise<boolean> {
+  return resolveLeashLive('deny', requestId);
+}
+
+async function resolveLeashLive(
+  action: 'allow_once' | 'approve' | 'deny',
+  requestId?: string,
+): Promise<boolean> {
   const store = useStore.getState();
   const ic = store.inContext;
-  store.hydrate({ inContext: null });
-  // Best-effort: POST the deny decision to the gateway.
-  try {
-    await denyFirstMatching(ic?.request);
-  } catch {
-    // Gateway POST failed: proceed with local stream abort
+  const id = requestId ?? ic?.requestId;
+  if (!id) {
+    store.showToast('This permission request cannot be resolved. Try again.', 'blocked');
+    return false;
   }
-  // Stop streaming: the user declined the permission.
-  stopStreamingLive();
-  store.hydrate({ streaming: false });
+  try {
+    await resolvePermissionRequest(id, action);
+    if (ic?.requestId === id) {
+      store.hydrate({ inContext: null });
+    }
+    return true;
+  } catch {
+    store.showToast('Could not send the permission decision. Try again.', 'blocked');
+    return false;
+  }
 }
 
 // ============================================================

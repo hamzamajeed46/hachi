@@ -114,7 +114,7 @@ _PROVIDER_DEFAULTS: dict[str, dict[str, str]] = {
     },
     "deepseek": {"model": "deepseek-chat", "api_key_env": "DEEPSEEK_API_KEY"},
     "ollama": {"model": "llama3.1", "api_key_env": ""},
-    "gemini": {"model": "gemini-2.0-flash", "api_key_env": "GEMINI_API_KEY"},
+    "gemini": {"model": "gemini-3.6-flash", "api_key_env": "GEMINI_API_KEY"},
     "chatgpt-web": {"model": "gpt-4o", "api_key_env": "CHATGPT_SESSION_TOKEN"},
 }
 
@@ -177,7 +177,7 @@ _PROVIDER_PROBE_BASE_URLS: dict[str, str] = {
     "groq": "https://api.groq.com/openai/v1",
     "together": "https://api.together.xyz/v1",
     "deepseek": "https://api.deepseek.com/v1",
-    "gemini": "https://generativelanguage.googleapis.com/v1beta/openai",
+    "gemini": "https://generativelanguage.googleapis.com/v1beta",
     "ollama": "http://127.0.0.1:11434/v1",
 }
 
@@ -479,12 +479,18 @@ def probe_provider_connection(
             message=f"No API key provided for {kind_n} ({env_name}).{hint}",
         )
 
+    is_gemini_endpoint = kind_n == "gemini" or (
+        "generativelanguage.googleapis.com" in (base_url or "")
+    )
     if kind_n == "anthropic":
         root = (base_url or _PROVIDER_PROBE_BASE_URLS["anthropic"]).rstrip("/")
         url = f"{root}/v1/models"
         headers: dict[str, str] = {"anthropic-version": "2023-06-01"}
         if resolved_key:
             headers["x-api-key"] = resolved_key
+    elif is_gemini_endpoint:
+        url = "https://generativelanguage.googleapis.com/v1beta/models"
+        headers = {"x-goog-api-key": resolved_key} if resolved_key else {}
     else:
         resolved_base = (
             base_url or _PROVIDER_PROBE_BASE_URLS.get(kind_n, "https://api.openai.com/v1")
@@ -518,12 +524,26 @@ def probe_provider_connection(
     if resp.status_code == 200:
         discovered: list[str] = []
         try:
-            data = resp.json().get("data", []) or []
+            body = resp.json()
+            entries = (
+                body.get("models", [])
+                if is_gemini_endpoint
+                else body.get("data", [])
+            )
+            data = entries or []
             for entry in data:
-                mid = str(entry.get("id", "")).strip()
+                raw_id = (
+                    entry.get("name", "")
+                    if is_gemini_endpoint
+                    else entry.get("id", "")
+                )
+                mid = str(raw_id).strip()
                 if mid.startswith("models/"):
                     mid = mid[len("models/") :]
-                if mid:
+                if mid and (
+                    not is_gemini_endpoint
+                    or "generateContent" in entry.get("supportedGenerationMethods", [])
+                ):
                     discovered.append(mid)
         except Exception:
             discovered = []

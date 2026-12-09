@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Literal
 
 from hachi.core.config import get_hachi_paths
+from hachi.core.security import interactive_permission_prompt
 
 # ==========================================
 # Data Models (Immutable)
@@ -905,6 +906,7 @@ class InteractivePermissionGate:
         self._emit = event_emitter or (lambda *_a, **_kw: None)
         self._allowed_session_paths: set[tuple[str, str]] = set()
         self._allowed_session_commands: set[str] = set()
+        self._allowed_session_actions: set[tuple[str, str]] = set()
 
     @property
     def summary(self) -> str:
@@ -932,7 +934,7 @@ class InteractivePermissionGate:
         return self._base.get_allowed_paths()
 
     def get_system_prompt_injection(self) -> str:
-        return self._base.get_system_prompt_injection()
+        return interactive_permission_prompt(self._base.get_system_prompt_injection())
 
     def _request_decision(
         self,
@@ -1012,7 +1014,12 @@ class InteractivePermissionGate:
             # allow_once is single-use: do NOT add to the session set, so
             # the next identical request is sent to the approval handler again.
             return PermissionResult(True, "Allowed once by operator.")
-        return PermissionResult(False, decision.rationale or base_result.reason)
+        reason = decision.rationale or "You denied this permission request."
+        return PermissionResult(
+            False,
+            f"{reason} Hachi did not {operation} {resolved_target}. "
+            "Ask Hachi to retry and approve this exact request to continue.",
+        )
 
     def check_command(self, command: str) -> PermissionResult:
         normalized = command.strip()
@@ -1037,7 +1044,12 @@ class InteractivePermissionGate:
             # allow_once is single-use: do NOT add to the session set, so
             # the next identical request is sent to the approval handler again.
             return PermissionResult(True, "Allowed once by operator.")
-        return PermissionResult(False, decision.rationale or base_result.reason)
+        reason = decision.rationale or "You denied this permission request."
+        return PermissionResult(
+            False,
+            f"{reason} Hachi did not run this command: {normalized}. "
+            "Ask Hachi to retry and approve this exact request to continue.",
+        )
 
     def require_action(self, action: str, summary: str, detail: str = "") -> PermissionResult:
         """Gate a destructive/outbound action through the TUI approval handler.
@@ -1057,15 +1069,30 @@ class InteractivePermissionGate:
         Returns:
             :class:`PermissionResult` with ``allowed`` and ``reason`` set.
         """
+        scope = (action, summary)
+        if scope in self._allowed_session_actions:
+            return PermissionResult(True, "Approved for current runtime session.")
+
         decision = self._request_decision(
             operation="action",
             tool=action,
             target=summary,
             reason=detail or summary,
         )
-        if decision.action in ("approve", "allow_once"):
+        if decision.action == "approve":
+            self._allowed_session_actions.add(scope)
+            return PermissionResult(
+                True,
+                decision.rationale or "Approved for current runtime session.",
+            )
+        if decision.action == "allow_once":
             return PermissionResult(True, decision.rationale or "approved by operator")
-        return PermissionResult(False, decision.rationale or "denied by operator")
+        reason = decision.rationale or "You denied this request."
+        return PermissionResult(
+            False,
+            f"{reason} The requested action was blocked. "
+            "Ask Hachi to retry and approve this exact request to continue.",
+        )
 
 
 # ==========================================

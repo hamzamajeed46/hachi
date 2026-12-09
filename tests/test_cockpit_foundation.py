@@ -235,8 +235,8 @@ class TestCockpitDataOffline:
 
     def test_decide_approval_offline(self, data) -> None:
         # Should return {} without raising
-        result = data.decide_approval("fake-id", "allow")
-        assert isinstance(result, dict)
+        result = data.decide_approval("fake-id", "allow_once")
+        assert result == {"resolved": False}
 
     def test_audit(self, data) -> None:
         result = data.audit()
@@ -328,7 +328,7 @@ class TestCockpitDataOffline:
             "recall": ("test",),
             "authoring_source": ("test",),
             "spend": (),
-            "decide_approval": ("fake-id", "allow"),
+            "decide_approval": ("fake-id", "allow_once"),
             "audit": (),
             "failed_tasks": (),
             "agents": (),

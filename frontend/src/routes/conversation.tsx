@@ -569,6 +569,7 @@ function Conversation() {
                   onAllowOnce={icAllow}
                   onAlwaysAllow={icAlwaysAllow}
                   onDecline={icDeny}
+                  showAlwaysAllow
                 />
               </div>
             )}

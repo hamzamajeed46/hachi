@@ -63,6 +63,7 @@ function RunSurface({ onBack }: RunSurfaceProps) {
   const runSpent = useStore((s) => s.runSpent);
   const runPack = useStore((s) => s.runPack);
   const runSteps = useStore((s) => s.runSteps);
+  const dataMode = useStore((s) => s.dataMode);
 
   // Store actions
   const stopRun = useStore((s) => s.stopRun);
@@ -499,6 +500,7 @@ function RunSurface({ onBack }: RunSurfaceProps) {
                 onAllowOnce={runAllowLeash}
                 onAlwaysAllow={runAlwaysAllow}
                 onDecline={runDenyLeash}
+                showAlwaysAllow
                 style={{ width: 440, maxWidth: '100%' }}
               />
             </div>

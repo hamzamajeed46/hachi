@@ -114,8 +114,8 @@ _FOOTER_KEYS: dict[str, list[FooterKey]] = {
         FooterKey("/", "filter"),
     ],
     "approvals": [
-        FooterKey("y", "allow"),
-        FooterKey("A", "always"),
+        FooterKey("y", "allow once"),
+        FooterKey("A", "allow scope"),
         FooterKey("n", "deny"),
         FooterKey("␣", "select"),
         FooterKey("Y", "all"),

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import urllib.parse
 from types import SimpleNamespace
 
 import pytest
@@ -64,6 +65,86 @@ def test_google_browser_flow_fails_when_callback_port_8080_is_in_use(monkeypatch
 
     with pytest.raises(OSError, match="Address already in use"):
         manager._run_google_browser_flow(["openid"])
+
+
+def test_google_browser_flow_uses_desktop_loopback_redirect(monkeypatch) -> None:
+    class _FakeServer:
+        def __init__(self, *_args, **_kwargs) -> None:
+            self.auth_code = None
+            self.oauth_state = "test-state"
+            self.server_address = ("127.0.0.1", 51682)
+            self.timeout = None
+
+        def handle_request(self) -> None:
+            self.auth_code = "authorization-code"
+
+    opened_urls = []
+    monkeypatch.setattr("hachi.core.oauth._google_client_id", lambda: "client-id")
+    monkeypatch.setattr("hachi.core.oauth._google_client_secret", lambda: None)
+    monkeypatch.delenv("HACHI_OAUTH_NONINTERACTIVE", raising=False)
+    monkeypatch.setattr("hachi.core.oauth.HTTPServer", _FakeServer)
+    monkeypatch.setattr(
+        "hachi.core.oauth.webbrowser.open",
+        lambda url: opened_urls.append(url) or True,
+    )
+    monkeypatch.setattr(
+        OAuthManager,
+        "_exchange_token",
+        lambda _payload: {
+            "access_token": "access-token",
+            "expires_in": 3600,
+            "scope": "openid",
+        },
+    )
+
+    manager = OAuthManager(secret_store=_MemorySecretStore())
+
+    assert manager._run_google_browser_flow(["openid"]) == "access-token"
+    auth_query = urllib.parse.parse_qs(urllib.parse.urlparse(opened_urls[0]).query)
+    assert auth_query["redirect_uri"] == ["http://127.0.0.1:51682"]
+
+
+def test_saved_oauth_connection_marks_capability_configured(monkeypatch) -> None:
+    from hachi.gateway.orchestrator import _build_capability_registry
+
+    monkeypatch.setattr(
+        "hachi.integrations.oauth_flow.OAuthTokenStore.is_connected",
+        lambda _self, cap_id: cap_id == "google",
+    )
+
+    registry = _build_capability_registry(
+        {"capabilities": {"google": {"enabled": True, "configured": False}}}
+    )
+
+    assert registry.status_snapshot()["google"]["configured"] is True
+
+
+def test_google_oauth_accepts_a_granted_broader_calendar_scope(monkeypatch) -> None:
+    store = _MemorySecretStore()
+    manager = OAuthManager(secret_store=store)
+    manager.save_token(
+        "google",
+        {
+            "access_token": "calendar-token",
+            "expires_at": 9_999_999_999,
+            "scope": "https://www.googleapis.com/auth/calendar",
+        },
+    )
+    monkeypatch.setattr(
+        "hachi.core.oauth.HTTPServer",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(
+            AssertionError("valid broader scope must not start OAuth")
+        ),
+    )
+
+    token = manager.get_google_credentials(
+        [
+            "https://www.googleapis.com/auth/calendar.events",
+            "https://www.googleapis.com/auth/calendar.readonly",
+        ]
+    )
+
+    assert token == "calendar-token"
 
 
 def test_google_browser_flow_fails_closed_when_consent_is_cancelled(monkeypatch) -> None:

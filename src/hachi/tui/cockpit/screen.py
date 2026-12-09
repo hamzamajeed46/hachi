@@ -70,10 +70,11 @@ _SELECTION_STEPS = {"j": 1, "down": 1, "k": -1, "up": -1}
 
 # Keys that decide the top pending approval, by (view, key).
 _DECISION_KEYS = {
-    ("approvals", "y"): "allow",
+    ("approvals", "y"): "allow_once",
     ("approvals", "n"): "deny",
-    ("approvals", "A"): "always",
-    ("dashboard", "y"): "allow",
+    ("approvals", "A"): "approve",
+    ("dashboard", "y"): "allow_once",
+    ("dashboard", "A"): "approve",
     ("dashboard", "n"): "deny",
 }
 
@@ -423,13 +424,19 @@ class CockpitScreen(Screen[None]):
             return
         self.set_focus(None)
 
-    def _dispatch_optional(self, widget: Widget | None, method: str, *args: object) -> None:
+    def _dispatch_optional(
+        self,
+        widget: Widget | None,
+        method: str,
+        *args: object,
+    ) -> object | None:
         """Call *method* on *widget* if it exists, silently skipping if absent."""
         if widget is None:
-            return
+            return None
         fn = getattr(widget, method, None)
         if callable(fn):
-            fn(*args)
+            return fn(*args)
+        return None
 
     def _populate_current_view(self) -> None:
         """Call populate() on the currently active view."""
@@ -469,10 +476,20 @@ class CockpitScreen(Screen[None]):
 
         Args:
             active: The currently active CockpitView widget (may be None).
-            action: One of 'allow', 'deny', 'always'.
+            action: One of 'allow_once', 'deny', 'approve'.
         """
-        self._dispatch_optional(active, "decide_top", action)
+        resolved = self._dispatch_optional(active, "decide_top", action)
+        if resolved is False:
+            self.notify_toast(
+                "Could not send the permission decision. Try again.",
+                color=NAVY,
+            )
+            return
         self._refresh_trust_bar()
-        _labels = {"allow": "allowed", "deny": "denied", "always": "always allowed"}
+        _labels = {
+            "allow_once": "allowed once",
+            "deny": "denied",
+            "approve": "allowed for this session",
+        }
         label = _labels.get(action, action)
         self.notify_toast(f"{label} · Hachi resumed", color=NAVY)

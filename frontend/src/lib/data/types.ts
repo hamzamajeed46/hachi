@@ -355,6 +355,7 @@ export interface RunPackMember {
 // ----- in-context leash -----
 export interface InContextLeash {
   msgId: number;
+  requestId?: string;
   request: string;
   action: string;
   why: string;

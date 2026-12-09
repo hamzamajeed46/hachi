@@ -1,0 +1,31 @@
+::meta
+  title: three_fact_brief
+  version: 1.0.0
+  author: hachi-agent
+  created: 2026-12-08
+  updated: 2026-12-08
+  scope: all
+
+::index
+  # node-id | type | scope | conf | keywords
+  three_fact_brief | skill | all | 1.0 | three bullets, three facts, concise summary, fact brief, exactly three bullets
+
+::changelog
+  2026-12-08 | added | node[three_fact_brief] | Created reusable skill for strict three-fact briefs.
+
+::node[three_fact_brief]
+->[:role=skill]
+->[:scope=all]
+->[:keywords=three bullets, three facts, concise summary, fact brief, exactly three bullets]
+::dense
+facts|exactly three bullets|concise|no additions
+::full
+Turn supplied facts into exactly three concise bullets. Preserve only information explicitly provided by the user; do not infer, explain, embellish, or add facts. Use one supplied fact per bullet when three facts are provided.
+::steps
+1. Read the supplied facts only.
+2. Write exactly three bullets.
+3. Keep each bullet concise and faithful to the supplied facts.
+4. Do not add information that was not supplied.
+::assertion
+Output must contain exactly three bullets.
+Every claim in the output must be supported by the supplied facts.

@@ -123,9 +123,9 @@ def test_dashboard_decide_top_no_error() -> None:
             view.populate(CockpitData(None))
             await pilot.pause()
 
-            view.decide_top("allow")
+            view.decide_top("allow_once")
             view.decide_top("deny")
-            view.decide_top("always")
+            view.decide_top("approve")
 
     _run(_body())
 

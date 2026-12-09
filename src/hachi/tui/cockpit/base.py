@@ -40,7 +40,7 @@ class CockpitView(Widget):
 
     ``decide_top(action: str) -> None``
         Called by y/n/A on the approvals and dashboard views.
-        *action* is one of: 'allow', 'deny', 'always'.
+        *action* is one of: 'allow_once', 'deny', 'approve'.
 
     ``activate_selected() -> None``
         Called by Enter when the screen wants to activate the selected row

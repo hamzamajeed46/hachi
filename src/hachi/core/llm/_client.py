@@ -19,6 +19,11 @@ import httpx
 from pydantic import BaseModel, Field
 
 from hachi.core.config import read_env
+from hachi.core.llm import (
+    chat_completion_reasoning_effort,
+    chat_completion_token_limit_parameter,
+    raise_for_status_with_detail,
+)
 from hachi.core.security import SecretStore
 
 logger = logging.getLogger(__name__)
@@ -95,6 +100,7 @@ class ToolCall(BaseModel):
             "call loudly instead of running the tool with empty/partial args."
         ),
     )
+    provider_data: dict[str, Any] = Field(default_factory=dict)
 
 
 class TokenUsage(BaseModel):
@@ -630,12 +636,19 @@ class OpenAICompatibleClient(BaseLLMClient):
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": payload_messages,
-            "max_tokens": self.max_tokens,
         }
+        token_limit_parameter = chat_completion_token_limit_parameter(
+            self.base_url,
+            self.model,
+        )
+        payload[token_limit_parameter] = self.max_tokens
         adapted_tools = self._adapt_tools(tools)
         if adapted_tools:
             payload["tools"] = adapted_tools
             payload["tool_choice"] = "auto"
+            reasoning_effort = chat_completion_reasoning_effort(self.base_url, self.model)
+            if reasoning_effort is not None:
+                payload["reasoning_effort"] = reasoning_effort
         return headers, payload
 
     @staticmethod
@@ -706,7 +719,7 @@ class OpenAICompatibleClient(BaseLLMClient):
         response = self._http.post(
             f"{self.base_url}/chat/completions", headers=headers, json=payload
         )
-        response.raise_for_status()
+        raise_for_status_with_detail(response)
         data = response.json()
 
         choices = data.get("choices", [])
@@ -757,7 +770,7 @@ class OpenAICompatibleClient(BaseLLMClient):
         with self._http.stream(
             "POST", f"{self.base_url}/chat/completions", headers=headers, json=payload
         ) as resp:
-            resp.raise_for_status()
+            raise_for_status_with_detail(resp)
             for line in resp.iter_lines():
                 if not line or not line.startswith("data: "):
                     continue
@@ -868,6 +881,213 @@ class OpenAICompatibleClient(BaseLLMClient):
             return []
 
 
+class GeminiClient(BaseLLMClient):
+    def __init__(
+        self,
+        model: str,
+        api_key: str | None,
+        max_tokens: int = 4096,
+        timeout: float = 60.0,
+    ):
+        self.model = model
+        self.api_key = api_key
+        self.max_tokens = max_tokens
+        self._http = httpx.Client(timeout=timeout)
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __del__(self) -> None:
+        try:
+            self._http.close()
+        except Exception:
+            pass
+
+    @staticmethod
+    def _contents(messages: list[Message]) -> list[dict[str, Any]]:
+        contents: list[dict[str, Any]] = []
+        call_names: dict[str, str] = {}
+        for message in messages:
+            if message.role == "system":
+                continue
+            role = "model" if message.role == "assistant" else "user"
+            blocks = message.content if isinstance(message.content, list) else [
+                {"type": "text", "text": message.content}
+            ]
+            parts: list[dict[str, Any]] = []
+            for block in blocks:
+                block_type = block.get("type")
+                if block_type == "text":
+                    parts.append({"text": str(block.get("text", ""))})
+                elif block_type == "tool_use":
+                    call_names[str(block.get("id", ""))] = str(block.get("name", "tool"))
+                    part = {
+                        "functionCall": {
+                            "name": call_names[str(block.get("id", ""))],
+                            "args": block.get("input", {}),
+                        }
+                    }
+                    part.update(block.get("provider_data", {}))
+                    parts.append(part)
+                elif block_type == "tool_result":
+                    result = block.get("content", "")
+                    if isinstance(result, list):
+                        result = "\n".join(
+                            str(item.get("text", ""))
+                            for item in result
+                            if item.get("type") == "text"
+                        )
+                    call_id = str(block.get("tool_use_id", ""))
+                    parts.append(
+                        {
+                            "functionResponse": {
+                                "name": call_names.get(call_id, "tool"),
+                                "response": {
+                                    "result": str(result),
+                                    "is_error": bool(block.get("is_error", False)),
+                                },
+                            }
+                        }
+                    )
+            if parts:
+                contents.append({"role": role, "parts": parts})
+        return contents
+
+    def _payload(
+        self,
+        messages: list[Message],
+        system_prompt: str | None,
+        tools: list[dict[str, Any]] | None,
+        dynamic_system: str | None,
+    ) -> tuple[str, dict[str, str], dict[str, Any]]:
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model}:generateContent"
+        )
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["x-goog-api-key"] = self.api_key
+        payload: dict[str, Any] = {
+            "contents": self._contents(messages),
+            "generationConfig": {"maxOutputTokens": self.max_tokens},
+        }
+        system_parts = [part for part in (system_prompt, dynamic_system) if part]
+        system_parts.extend(
+            str(message.content)
+            for message in messages
+            if message.role == "system" and isinstance(message.content, str)
+        )
+        if system_parts:
+            payload["systemInstruction"] = {
+                "parts": [{"text": "\n\n".join(system_parts)}]
+            }
+        declarations = []
+        for tool in tools or []:
+            schema = tool.get(
+                "input_schema", {"type": "object", "properties": {}}
+            )
+            declaration: dict[str, Any] = {
+                "name": tool.get("name", "tool"),
+                "description": tool.get("description", ""),
+            }
+            if not (
+                isinstance(schema, dict)
+                and schema.get("type") == "object"
+                and not schema.get("properties")
+            ):
+                declaration["parameters"] = schema
+            declarations.append(declaration)
+        if declarations:
+            payload["tools"] = [{"functionDeclarations": declarations}]
+            payload["toolConfig"] = {
+                "functionCallingConfig": {"mode": "AUTO"}
+            }
+        return url, headers, payload
+
+    @staticmethod
+    def _parse_response(data: dict[str, Any]) -> LLMResponse:
+        candidates = data.get("candidates", [])
+        candidate = candidates[0] if candidates else {}
+        content = candidate.get("content", {})
+        text_parts: list[str] = []
+        tool_calls: list[ToolCall] = []
+        for part in content.get("parts", []):
+            if part.get("text"):
+                text_parts.append(str(part["text"]))
+            function_call = part.get("functionCall")
+            if function_call:
+                tool_calls.append(
+                    ToolCall(
+                        id=_synthesize_tool_call_id(),
+                        name=str(function_call.get("name", "unknown_tool")),
+                        input=function_call.get("args", {}),
+                        provider_data=(
+                            {"thoughtSignature": part["thoughtSignature"]}
+                            if part.get("thoughtSignature")
+                            else {}
+                        ),
+                    )
+                )
+        usage = data.get("usageMetadata", {})
+        finish_reason = candidate.get("finishReason")
+        return LLMResponse(
+            content="".join(text_parts).strip(),
+            tool_calls=tool_calls,
+            usage=TokenUsage(
+                input_tokens=int(usage.get("promptTokenCount", 0) or 0),
+                output_tokens=int(usage.get("candidatesTokenCount", 0) or 0),
+                cache_read_tokens=int(usage.get("cachedContentTokenCount", 0) or 0),
+            ),
+            stop_reason=str(finish_reason).lower() if finish_reason else None,
+        )
+
+    def generate(
+        self,
+        messages: list[Message],
+        system_prompt: str | None = None,
+        tools: list[dict[str, Any]] | None = None,
+        dynamic_system: str | None = None,
+    ) -> LLMResponse:
+        url, headers, payload = self._payload(
+            messages, system_prompt, tools, dynamic_system
+        )
+        response = self._http.post(url, headers=headers, json=payload)
+        if response.is_error:
+            try:
+                error = response.json().get("error", {})
+            except (ValueError, TypeError):
+                error = {}
+            if isinstance(error, dict) and error:
+                details = json.dumps(error, ensure_ascii=False)[:1200]
+                raise httpx.HTTPStatusError(
+                    f"{response.status_code} {response.reason_phrase}: {details}",
+                    request=response.request,
+                    response=response,
+                )
+        response.raise_for_status()
+        return self._parse_response(response.json())
+
+    def list_models(self) -> list[str]:
+        if not self.api_key:
+            return []
+        try:
+            response = self._http.get(
+                "https://generativelanguage.googleapis.com/v1beta/models",
+                headers={"x-goog-api-key": self.api_key},
+            )
+            response.raise_for_status()
+            models = response.json().get("models", [])
+            return sorted(
+                str(model["name"]).removeprefix("models/")
+                for model in models
+                if isinstance(model, dict)
+                and model.get("name")
+                and "generateContent" in model.get("supportedGenerationMethods", [])
+            )
+        except Exception:
+            return []
+
+
 def resolve_available_models(
     discovered: list[str],
     allowed: list[str],
@@ -933,6 +1153,23 @@ def create_llm_client(
     if not api_key:
         api_key = _resolve_api_key(api_key_env)
 
+    if kind == "gemini" and model == "claude-haiku-4-5":
+        model = "gemini-3.6-flash"
+    google_endpoint = str(
+        base_url or read_env("OPENAI_BASE_URL") or ""
+    )
+    if model.startswith("gemini-") and (
+        kind == "gemini"
+        or "generativelanguage.googleapis.com" in google_endpoint
+    ):
+        if not api_key:
+            api_key = _resolve_api_key("GEMINI_API_KEY") or _resolve_api_key("GOOGLE_AI_API_KEY")
+        return GeminiClient(
+            model=model,
+            api_key=api_key,
+            max_tokens=max_tokens,
+        )
+
     if kind == "anthropic":
         # Always prefer ANTHROPIC_API_KEY for this kind so a misconfigured
         # api_key_ref (e.g. the legacy default "OPENAI_API_KEY") doesn't shadow it.
@@ -965,7 +1202,6 @@ def create_llm_client(
             max_tokens=max_tokens,
             stream_usage=stream_usage,
         )
-
     if kind == "chatgpt-web":
         # Unofficial ChatGPT web-session provider (opt-in only).
         # Requires HACHI_UNOFFICIAL=1 (see `pip install hachi-og[unofficial]`).

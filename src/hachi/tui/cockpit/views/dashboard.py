@@ -61,7 +61,8 @@ def _needs_you_text(top: Approval | None) -> Text:
     t.append("\n  risk: ", style=MUTED)
     risk_col = DANGER if top.risk == "high" else (AMBER if top.risk == "medium" else GREEN)
     t.append(top.risk, style=risk_col)
-    t.append("\n\n  [y approve]  ", style=f"bold {BRAND}")
+    t.append("\n\n  [y allow once]  ", style=f"bold {BRAND}")
+    t.append("[A allow scope]  ", style=AMBER)
     t.append("[n deny]", style=NAVY)
     return t
 
@@ -277,12 +278,16 @@ class DashboardView(CockpitView):
         recent.append_text(_recent_text(audit))
         self.query_one("#recent-panel", Static).update(recent)
 
-    def decide_top(self, action: str) -> None:
+    def decide_top(self, action: str) -> bool:
         """Approve or deny the top pending approval.
 
         Args:
-            action: one of ``'allow'``, ``'deny'``, ``'always'``.
+            action: one of ``'allow_once'``, ``'deny'``, ``'approve'``.
         """
         if self._top_approval is not None and self._data is not None:
-            self._data.decide_approval(self._top_approval.id, action)
+            result = self._data.decide_approval(self._top_approval.id, action)
+            if not result.get("resolved"):
+                return False
             self.populate(self._data)
+            return True
+        return False

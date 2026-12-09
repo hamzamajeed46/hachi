@@ -366,6 +366,55 @@ class TestListAllModels:
         assert any("claude" in m for m in primary_models)
 
 
+def test_gemini_provider_probe_uses_native_api_key_header(monkeypatch) -> None:
+    import json
+    import urllib.request
+
+    from hachi.gateway.provider_admin import probe_provider
+
+    seen: dict[str, Any] = {}
+
+    class _Response:
+        status = 200
+
+        def __enter__(self) -> _Response:
+            return self
+
+        def __exit__(self, *_args: Any) -> None:
+            return None
+
+        def read(self, _size: int) -> bytes:
+            return json.dumps(
+                {
+                    "models": [
+                        {
+                            "name": "models/gemini-3.6-flash",
+                            "supportedGenerationMethods": ["generateContent"],
+                        }
+                    ]
+                }
+            ).encode()
+
+    def _urlopen(request: urllib.request.Request, timeout: int) -> _Response:
+        seen["url"] = request.full_url
+        seen["api_key"] = request.get_header("X-goog-api-key")
+        seen["authorization"] = request.get_header("Authorization")
+        seen["timeout"] = timeout
+        return _Response()
+
+    monkeypatch.setattr(urllib.request, "urlopen", _urlopen)
+    result = probe_provider({"kind": "gemini", "api_key": "AQ.test-key"})
+
+    assert result["ok"] is True
+    assert result["models"] == ["gemini-3.6-flash"]
+    assert seen == {
+        "url": "https://generativelanguage.googleapis.com/v1beta/models",
+        "api_key": "AQ.test-key",
+        "authorization": None,
+        "timeout": 8,
+    }
+
+
 # ---------------------------------------------------------------------------
 # Security hardening tests (adversarial review fixes)
 # ---------------------------------------------------------------------------

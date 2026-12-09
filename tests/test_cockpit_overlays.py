@@ -42,7 +42,7 @@ def _fake_screen() -> MagicMock:
     """Return a lightweight fake CockpitScreen for modal constructors."""
     screen = MagicMock()
     screen.cockpit_data.approvals.return_value = placeholder_approvals()
-    screen.cockpit_data.decide_approval.return_value = {}
+    screen.cockpit_data.decide_approval.return_value = {"resolved": True}
     return screen
 
 
@@ -200,7 +200,7 @@ def test_approval_modal_press_y_allow() -> None:
             await pilot.press("y")
             assert not isinstance(pilot.app.screen, ApprovalModal)
             app.fake_screen.cockpit_data.decide_approval.assert_called_once_with(
-                app.approval.id, "allow"
+                app.approval.id, "allow_once"
             )
 
     _run(_body())
@@ -218,6 +218,30 @@ def test_approval_modal_press_n_deny() -> None:
             app.fake_screen.cockpit_data.decide_approval.assert_called_once_with(
                 app.approval.id, "deny"
             )
+
+    _run(_body())
+
+
+def test_approval_modal_press_shift_a_allows_the_requested_scope() -> None:
+    async def _body() -> None:
+        app = ApprovalApp()
+        async with app.run_test(headless=True) as pilot:
+            await pilot.press("A")
+            app.fake_screen.cockpit_data.decide_approval.assert_called_once_with(
+                app.approval.id, "approve"
+            )
+
+    _run(_body())
+
+
+def test_approval_modal_stays_open_when_gateway_rejects_the_decision() -> None:
+    async def _body() -> None:
+        app = ApprovalApp()
+        app.fake_screen.cockpit_data.decide_approval.return_value = {"resolved": False}
+        async with app.run_test(headless=True) as pilot:
+            await pilot.press("y")
+            assert isinstance(pilot.app.screen, ApprovalModal)
+            app.fake_screen.notify_toast.assert_called_once()
 
     _run(_body())
 

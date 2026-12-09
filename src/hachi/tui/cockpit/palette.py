@@ -314,7 +314,7 @@ class CommandPalette(ModalScreen[None]):
         screen = self._cockpit_screen
         approvals = screen.cockpit_data.approvals()
         for ap in approvals:
-            screen.cockpit_data.decide_approval(ap.id, "allow")
+            screen.cockpit_data.decide_approval(ap.id, "allow_once")
         screen.notify_toast(
             f"approved {len(approvals)} pending" if approvals else "no pending approvals",
             color=BRAND,

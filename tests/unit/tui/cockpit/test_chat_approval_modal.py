@@ -39,7 +39,7 @@ def test_an_approval_that_arrives_under_another_overlay_can_still_be_decided(
         CockpitData,
         "decide_approval",
         lambda _self, request_id, action, rationale="": (
-            decisions.append((request_id, action)) or {}
+            decisions.append((request_id, action)) or {"resolved": True}
         ),
     )
     monkeypatch.setattr(
@@ -63,6 +63,6 @@ def test_an_approval_that_arrives_under_another_overlay_can_still_be_decided(
             assert isinstance(pilot.app.screen, HelpModal)
 
     asyncio.run(_body())
-    assert decisions == [("req-1", "allow")]
+    assert decisions == [("req-1", "allow_once")]
     assert len(toasts) == 1
     assert toasts[0].endswith("allowed once")

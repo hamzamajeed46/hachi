@@ -1,7 +1,7 @@
 """ApprovalsView: pending approval requests table for the Hachi Cockpit.
 
 Columns: age · agent · action · target · risk. The inspector shows full
-request detail with allow / deny / always action buttons and an auto-deny
+request detail with allow once / deny / allow scope actions and an auto-deny
 countdown footer. An ungated-tool warning flag is shown when any pending
 approval has a high-risk operation.
 """
@@ -63,9 +63,9 @@ def _approval_inspector(
             InspectorField(row=True, label="touches", value=", ".join(appr.touches), color=AMBER)
         )
     actions: list[InspectorAction] = [
-        InspectorAction(key="y", label="allow once", primary=True, action="allow"),
+        InspectorAction(key="y", label="allow once", primary=True, action="allow_once"),
         InspectorAction(key="n", label="deny", primary=False, action="deny"),
-        InspectorAction(key="A", label="always allow", primary=False, action="always"),
+        InspectorAction(key="A", label="allow scope", primary=False, action="approve"),
     ]
     return fields, actions, f"approval · {appr.request}"
 
@@ -75,7 +75,7 @@ class ApprovalsView(CockpitView):
 
     Columns: age · agent · action · target · risk.
     Data source: ``CockpitData.approvals()``.
-    Inspector: full request detail with allow/deny/always action buttons.
+    Inspector: full request detail with allow/deny/scope action buttons.
     Footer: auto-deny countdown when any pending; ungated-tool flag on high-risk.
     ``decide_top(action)`` decides the selected (or first) approval and refreshes.
     """
@@ -205,18 +205,21 @@ class ApprovalsView(CockpitView):
         """Show/hide the request detail inspector panel."""
         self.query_one(CockpitTable).toggle_inspector()
 
-    def decide_top(self, action: str) -> None:
+    def decide_top(self, action: str) -> bool:
         """Decide on the selected (or first) approval and refresh the view.
 
-        *action* must be one of: 'allow', 'deny', 'always'.
+        *action* must be one of: 'allow_once', 'deny', 'approve'.
         """
         if not self._approvals or self._data is None:
-            return
+            return False
         table = self.query_one(CockpitTable)
         idx = max(0, min(table.selected_index, len(self._approvals) - 1))
         approval_id = self._approvals[idx].id
-        self._data.decide_approval(approval_id, action)
+        result = self._data.decide_approval(approval_id, action)
+        if not result.get("resolved"):
+            return False
         # Refresh. In offline mode the approval list is unchanged, but in
         # live mode the decided entry will be removed on the next gateway poll.
         self._approvals = self._data.approvals()
         self._rebuild()
+        return True
