@@ -12,11 +12,11 @@ Layout:
   └── right-rail Static (300-cell wide): plan + context + approval card
 
 Live behavior:
-  1. On first send (if is_live), calls cockpit_data.start_session() once.
-  2. Appends the user line, clears the composer, calls cockpit_data.send().
-  3. Spins a thread worker that calls cockpit_data.stream() and marshals
-     events back via self.app.call_from_thread(_apply_event).
-  4. Offline / error path falls back to the local-echo stub (no crash).
+  1. Appends the user line and clears the composer immediately.
+  2. A background worker creates a session when needed, opens the event stream,
+     and sends the message without blocking Textual's UI thread.
+  3. Stream events return to the UI thread through _apply_event.
+  4. Offline mode keeps a local-echo stub.
 
 Hooks:
   activate_selected(): focuses the composer Input widget.
@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from functools import partial
 from typing import TYPE_CHECKING, ClassVar
 
 from rich.text import Text
@@ -199,6 +200,7 @@ class ChatView(CockpitView):
         self._last_seq: int = 0
         self._stop = threading.Event()
         self._stream_worker: Worker[None] | None = None
+        self._turn_in_flight = False
 
         # In-memory transcript. It starts empty: a first run shows the empty
         # state and starter prompts instead of a fabricated conversation.
@@ -236,6 +238,8 @@ class ChatView(CockpitView):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         """Handle Enter in the composer Input."""
         if event.input.id == "chat-composer":
+            if self._turn_in_flight:
+                return
             self._on_composer_submit(event.value)
             event.input.value = ""
 
@@ -267,16 +271,14 @@ class ChatView(CockpitView):
     def _on_composer_submit(self, text: str) -> None:
         """Append the user message then either stream a live reply or echo locally.
 
-        Live path (is_live):
-          1. Lazy-create a session if needed.
-          2. POST the message via cockpit_data.send().
-          3. Spin a thread worker to stream the reply.
+        Live path (is_live): create the session and send the message in a worker
+        after the UI has rendered the submitted text.
 
         Offline / error path:
           Appends a local-echo stub reply so demo/offline mode still works.
         """
         stripped = text.strip()
-        if not stripped:
+        if not stripped or self._turn_in_flight:
             return
 
         self._messages.append(_TranscriptMessage("you", stripped))
@@ -290,30 +292,55 @@ class ChatView(CockpitView):
             return
 
         # ── Live path ──────────────────────────────────────────────
-        # Lazy session creation
-        if self._session_id is None:
-            sid = data.start_session()
-            if sid is None:
-                # start_session failed: fall back to local echo
-                self._messages.append(_TranscriptMessage("hachi", "Got it. Working on that now."))
-                self._render_transcript()
-                return
-            self._session_id = sid
-
-        # POST the message (fire-and-forget; streaming carries the reply)
-        data.send(self._session_id, stripped)
-
-        # Seed an empty streaming hachi line with a caret
-        self._messages.append(_TranscriptMessage("hachi", "", is_streaming=True))
-        self._render_transcript()
-
-        # Reset stop event and launch worker
+        self._turn_in_flight = True
         self._stop = threading.Event()
-        self._stream_worker = self.run_worker(
-            self._stream_thread_worker,
+        self.run_worker(
+            partial(self._send_live_turn, stripped),
+            group="chat-send",
             thread=True,
             exclusive=True,
         )
+
+    def _send_live_turn(self, text: str) -> None:
+        """Create a session, start its event stream, and send *text* off the UI thread."""
+        data = self._data
+        if data is None:
+            return
+
+        session_id = self._session_id or data.start_session()
+        if session_id is None:
+            self.app.call_from_thread(self._on_session_start_error)
+            return
+
+        self.app.call_from_thread(self._begin_live_turn, session_id)
+        try:
+            data.send(session_id, text)
+        except Exception:
+            log.exception("sending a chat message failed")
+            self.app.call_from_thread(self._on_stream_error)
+
+    def _begin_live_turn(self, session_id: str) -> None:
+        """Start the SSE reader before the Gateway request that runs the turn."""
+        self._session_id = session_id
+        self._messages.append(_TranscriptMessage("hachi", "", is_streaming=True))
+        self._render_transcript()
+        self._stream_worker = self.run_worker(
+            self._stream_thread_worker,
+            group="chat-stream",
+            thread=True,
+            exclusive=True,
+        )
+
+    def _on_session_start_error(self) -> None:
+        """Show an actionable message when the Gateway can't create a session."""
+        self._messages.append(
+            _TranscriptMessage(
+                "hachi",
+                "Couldn't start a chat session. Check the Gateway and try again.",
+            )
+        )
+        self._render_transcript()
+        self._finish_turn()
 
     # ------------------------------------------------------------------
     # Stream worker (thread)
@@ -394,7 +421,7 @@ class ChatView(CockpitView):
 
         elif et in (_EV_CHAT_COMPLETED, _EV_CANCELLED):
             self._finalize_streaming_line()
-            self._stop.set()
+            self._finish_turn()
 
         elif et == _EV_CHAT_STARTED:
             # Nothing to render; stream is underway
@@ -482,6 +509,13 @@ class ChatView(CockpitView):
                     msg.text = "(stream ended, no reply)"
                 break
         self._render_transcript()
+        self._finish_turn()
+
+    def _finish_turn(self) -> None:
+        """Mark the current turn complete and return focus to the composer."""
+        self._stop.set()
+        self._turn_in_flight = False
+        self.query_one("#chat-composer", Input).focus()
 
     def _interrupt_stream(self) -> None:
         """Set the stop event to cancel the active stream worker."""

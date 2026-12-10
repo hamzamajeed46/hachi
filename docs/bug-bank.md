@@ -2362,6 +2362,14 @@ If nothing locks the bug yet, write "none yet" and note that a regression test s
 - Avoid: export new public LLM clients through `hachi.core.llm` and test the public import.
 - Locked by: `tests/test_gemini_client.py`.
 
+### BB-194: A pending permission blocked the TUI chat screen
+
+- Symptom: after submitting a chat message that needed approval, the TUI could not repaint the user's message or show the approval prompt until the Gateway request returned.
+- Root cause: `ChatView._on_composer_submit` made the synchronous session-creation and chat calls on Textual's UI thread, while the chat call waited for the permission decision that the same UI needed to present.
+- Fix: create the session and send the message in a background worker, start the SSE reader before sending, and keep the submitted message in the transcript.
+- Avoid: keep blocking Gateway calls out of Textual event handlers, especially when the response depends on another UI action.
+- Locked by: `tests/unit/tui/cockpit/test_chat_approval_modal.py::test_pending_permission_keeps_the_submitted_turn_visible_and_responsive`.
+
 <!--
 When you fix a bug: add BB-N here with a one-line Avoid rule, link the locking test, and (if the constraint is subtle) drop a comment next to the code itself.
 The agent pays far more attention to a comment beside the function than to a doc three directories away.

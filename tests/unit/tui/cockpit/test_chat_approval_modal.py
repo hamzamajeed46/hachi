@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+from collections.abc import Iterator
 
 import pytest
 
@@ -66,3 +68,59 @@ def test_an_approval_that_arrives_under_another_overlay_can_still_be_decided(
     assert decisions == [("req-1", "allow_once")]
     assert len(toasts) == 1
     assert toasts[0].endswith("allowed once")
+
+
+def test_pending_permission_keeps_the_submitted_turn_visible_and_responsive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """BB-194: a pending permission must not block TUI rendering on the chat POST."""
+    send_threads: list[int] = []
+    send_started = threading.Event()
+    release_send = threading.Event()
+    prompt = "delete the temporary report"
+
+    def _start_session(_self: CockpitData) -> str:
+        return "session-1"
+
+    def _send(_self: CockpitData, _session_id: str, _text: str) -> dict[str, object]:
+        send_threads.append(threading.get_ident())
+        send_started.set()
+        release_send.wait(timeout=2)
+        return {}
+
+    def _stream(
+        _self: CockpitData,
+        _session_id: str,
+        after: int = 0,
+        stop_event: threading.Event | None = None,
+    ) -> Iterator[RuntimeEvent]:
+        yield _PERMISSION_EVENT
+
+    monkeypatch.setattr(CockpitData, "start_session", _start_session)
+    monkeypatch.setattr(CockpitData, "send", _send)
+    monkeypatch.setattr(CockpitData, "stream", _stream)
+
+    async def _body() -> None:
+        async with CockpitApp().run_test(headless=True) as pilot:
+            data = pilot.app.cockpit_data
+            data._client = object()
+            ui_thread = threading.get_ident()
+            chat = pilot.app.screen.query_one("#view-chat")
+            composer = pilot.app.screen.query_one("#chat-composer")
+            composer.value = prompt
+            await pilot.press("enter")
+            await pilot.pause(0.1)
+
+            try:
+                transcript = str(
+                    getattr(chat.query_one("#chat-transcript").content, "plain", "")
+                )
+                assert prompt in transcript
+                assert isinstance(pilot.app.screen, ApprovalModal)
+                assert send_started.is_set()
+                assert not release_send.is_set()
+                assert send_threads[0] != ui_thread
+            finally:
+                release_send.set()
+
+    asyncio.run(_body())
