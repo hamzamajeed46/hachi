@@ -43,7 +43,12 @@ const MODELS_OK = [
 beforeEach(() => {
   apiGetMock.mockReset();
   // Start from a known store state.
-  useStore.getState().hydrate({ safety: 'standard', configLoaded: false });
+  useStore.getState().hydrate({
+    safety: 'standard',
+    configLoaded: false,
+    allowedFolders: [],
+    folderAccessScope: 'read-only',
+  });
 });
 
 afterEach(() => {
@@ -89,6 +94,27 @@ describe('loadConfig: safety tier resilience (BB-15)', () => {
 
     expect(useStore.getState().safety).toBe('open');
     expect(getAvailableModels()).toHaveLength(1);
+  });
+
+  it('hydrates device folder grants and their effective write scope', async () => {
+    apiGetMock.mockImplementation((path: string) => {
+      if (path === '/config') {
+        return Promise.resolve({
+          ...CONFIG_OPEN,
+          filesystem: {
+            allowed_paths: ['E:/Projects'],
+            allow_all: false,
+            allow_write: true,
+          },
+        });
+      }
+      return Promise.resolve(MODELS_OK);
+    });
+
+    await loadConfig();
+
+    expect(useStore.getState().allowedFolders).toEqual(['E:/Projects']);
+    expect(useStore.getState().folderAccessScope).toBe('read-write');
   });
 });
 

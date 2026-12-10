@@ -359,6 +359,7 @@ export interface InContextLeash {
   request: string;
   action: string;
   why: string;
+  folderGrantPath?: string;
 }
 
 // ----- provider -----

@@ -2378,6 +2378,14 @@ If nothing locks the bug yet, write "none yet" and note that a regression test s
 - Avoid: route global navigation keys through the active screen and test them with the composer focused.
 - Locked by: `tests/unit/tui/cockpit/test_chat_default_view.py::TestChatFirstLaunch::test_transcript_page_keys_scroll_while_composer_has_focus`.
 
+### BB-196: Folder grants were hidden from the live settings UI
+
+- Symptom: the web app showed fixture folder paths, omitted the effective read/write scope, and sent users to edit `device-permissions.og` after a file denial.
+- Root cause: `GET /config` did not expose the device's allowed filesystem roots, and permission prompts did not offer to save the denied file's parent folder.
+- Fix: return the real roots and write scope, let users browse local folders in Settings, display each grant with a remove control, and let users save a denied file's parent folder for future sessions while allowing only the current request once.
+- Avoid: use the device permission file as the source of truth for the folder list and label exactly which scope a saved grant provides.
+- Locked by: `tests/test_gateway_new_endpoints.py::test_get_config_returns_allowed_folder_roots_and_write_scope`, `frontend/src/lib/data/domains/config.test.ts`, `frontend/src/lib/data/domains/permissionRequests.test.ts`, and `frontend/src/components/settings/sections/PermissionsSection.test.tsx`.
+
 <!--
 When you fix a bug: add BB-N here with a one-line Avoid rule, link the locking test, and (if the constraint is subtle) drop a comment next to the code itself.
 The agent pays far more attention to a comment beside the function than to a doc three directories away.

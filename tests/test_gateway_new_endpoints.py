@@ -107,6 +107,68 @@ def test_get_config_limits_null_when_unset(monkeypatch: pytest.MonkeyPatch) -> N
     assert result["limits"]["daily_cap_usd"] is None
 
 
+def test_get_config_returns_allowed_folder_roots_and_write_scope(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from hachi.cli.gateway_runtime import _InProcessGatewayRuntime
+    from hachi.core.security import generate_permissions_og
+
+    runtime = _InProcessGatewayRuntime()
+    permissions_file = tmp_path / "device-permissions.og"
+    allowed_folder = tmp_path / "selected"
+    permissions_file.write_text(
+        generate_permissions_og("guided", [str(allowed_folder)]),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(
+        "hachi.cli.gateway_runtime._config.load_effective_config",
+        lambda: _FakeResolvedConfig(),
+    )
+    monkeypatch.setattr(
+        "hachi.cli.gateway_runtime._config.get_permissions_file",
+        lambda: permissions_file,
+    )
+
+    result = runtime.get_config()
+
+    assert result["filesystem"] == {
+        "allowed_paths": [str(allowed_folder.resolve())],
+        "allow_all": False,
+        "allow_write": True,
+    }
+
+    permissions_file.write_text(
+        generate_permissions_og("guided", [str(allowed_folder)]).replace(
+            "allow_write=true",
+            "allow_write=false",
+        ),
+        encoding="utf-8",
+    )
+    result = runtime.get_config()
+
+    assert result["filesystem"]["allow_write"] is False
+
+
+def test_browse_allowed_folders_returns_directories(tmp_path: Path) -> None:
+    parent = tmp_path / "Projects"
+    child = parent / "Hachi"
+    child.mkdir(parents=True)
+    (parent / "notes.txt").write_text("file", encoding="utf-8")
+    with _app(GatewayControlPlane()) as client:
+        response = client.get(
+            "/config/permissions/folders/browse",
+            params={"path": str(parent)},
+        )
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "current_path": str(parent.resolve()),
+        "parent_path": str(tmp_path.resolve()),
+        "directories": [str(child.resolve())],
+    }
+
+
 def test_get_config_endpoint_includes_limits_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     """The /config HTTP endpoint must return limits with the frontend-facing keys."""
     from hachi.cli.gateway_runtime import _InProcessGatewayRuntime

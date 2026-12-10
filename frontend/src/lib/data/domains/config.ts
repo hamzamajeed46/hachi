@@ -11,11 +11,12 @@
 //   permissions.tier unrestricted → safety "open"
 //   provider.kind → provider.name; provider.model → provider.model
 //   key always stays "" (never surface secrets)
-//   allowedFolders / allowedCommands → keep fixtures (no backing field)
+//   filesystem.allowed_paths / permissions.allowed_commands → allowedFolders / allowedCommands
 //   askRules / opTools → keep fixtures (no backing field)
 // ============================================================
 
 import { apiGet, apiSend, USE_MOCKS } from '../client';
+import type { components } from '../schema';
 import { registerLoader } from '../live';
 import { dedupe } from '../dedupe';
 import { useStore } from '../../store/store';
@@ -43,6 +44,14 @@ interface GatewayPermissionsSettings {
   ask_before?: GatewayAskBeforeSettings;
 }
 
+interface GatewayFilesystemAccess {
+  allowed_paths?: string[];
+  allow_all?: boolean;
+  allow_write?: boolean;
+}
+
+export type FolderBrowserResponse = components['schemas']['BrowseFoldersResponse'];
+
 interface GatewayMemorySettings {
   enable_session_history?: boolean;
   enable_semantic_memory?: boolean;
@@ -56,6 +65,7 @@ interface GatewayLimitsSettings {
 interface GatewayConfig {
   provider?: GatewayProviderSettings;
   permissions?: GatewayPermissionsSettings;
+  filesystem?: GatewayFilesystemAccess;
   memory?: GatewayMemorySettings;
   limits?: GatewayLimitsSettings;
   // other keys exist (meta, agent, capabilities, channels) but are not mapped
@@ -185,6 +195,16 @@ async function _loadConfigImpl(): Promise<void> {
     useStore.getState().hydrate({
       safety,
       askRules,
+      allowedFolders: rawConfig.filesystem?.allow_all
+        ? []
+        : (rawConfig.filesystem?.allowed_paths ?? currentState.allowedFolders),
+      folderAccessScope: rawConfig.filesystem?.allow_all
+        ? 'all'
+        : rawConfig.filesystem?.allow_write
+          ? 'read-write'
+          : rawConfig.filesystem
+            ? 'read-only'
+            : currentState.folderAccessScope,
       provider,
       taskCap,
       dailyCap,
@@ -356,19 +376,28 @@ export async function validateProvider(
  * Only adds to the UI list on 2xx; shows an error toast on failure.
  * In mock mode, delegates directly to the store action (no network call).
  */
-export async function addFolderLive(path: string): Promise<void> {
+export async function addFolderLive(path: string): Promise<boolean> {
   const { addFolderWithPath, showToast } = useStore.getState();
   if (USE_MOCKS) {
     addFolderWithPath(path);
-    return;
+    return true;
   }
   try {
     await apiSend<unknown>('POST', '/config/permissions/folders', { path });
     addFolderWithPath(path);
+    return true;
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : 'Failed to add folder. Try again.';
     showToast(msg, 'blocked');
+    return false;
   }
+}
+
+export async function browseAllowedFolders(path?: string): Promise<FolderBrowserResponse> {
+  if (USE_MOCKS) {
+    throw new Error('Connect to a live Gateway to browse folders.');
+  }
+  return apiGet<FolderBrowserResponse>('/config/permissions/folders/browse', { path });
 }
 
 /**

@@ -9,9 +9,11 @@ import anyio
 from fastapi import APIRouter, HTTPException, params
 
 from hachi.gateway.control_plane import GatewayControlPlane
+from hachi.gateway.folder_browser import list_folders
 from hachi.gateway.schemas.config import (
     AllowedCommandRequest,
     AllowedFolderRequest,
+    BrowseFoldersResponse,
     LimitsRequest,
     MemoryRequest,
     PermissionsRequest,
@@ -69,6 +71,10 @@ def _add_settings_routes(config: APIRouter, control_plane: GatewayControlPlane) 
 
 def _add_permission_list_routes(config: APIRouter, control_plane: GatewayControlPlane) -> None:
     """Add the routes that add and remove allowed folders and commands."""
+
+    @config.get("/permissions/folders/browse", response_model=BrowseFoldersResponse)
+    async def get_allowed_folder_browser(path: str | None = None) -> BrowseFoldersResponse:
+        return await anyio.to_thread.run_sync(lambda: list_folders(path))
 
     # POST /config/permissions/folders (add allowed folder)
     @config.post("/permissions/folders")

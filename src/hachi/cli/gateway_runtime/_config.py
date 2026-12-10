@@ -13,7 +13,7 @@ from hachi.core.config import (
     persist_provider_api_key,
     write_global_config,
 )
-from hachi.core.security import create_default_secret_store
+from hachi.core.security import PermissionGate, create_default_secret_store
 from hachi.gateway.control_plane import GatewayProtocolError
 from hachi.gateway.workspace import get_permissions_file
 
@@ -75,6 +75,13 @@ class _ConfigMixin(_RuntimeBase):
         raw["provider"] = _mask_provider("__primary__", config.provider)
         raw["providers"] = {
             name: _mask_provider(name, ps) for name, ps in (config.providers or {}).items()
+        }
+
+        permissions = PermissionGate(get_permissions_file())
+        raw["filesystem"] = {
+            "allowed_paths": [str(path) for path in permissions.get_allowed_paths()],
+            "allow_all": permissions._fs.allow_all,
+            "allow_write": permissions._fs.allow_write,
         }
 
         capabilities_block = raw.get("capabilities")

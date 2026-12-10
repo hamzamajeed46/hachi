@@ -47,7 +47,7 @@ describe('resolvePermissionRequest', () => {
         request_id: 'request-123',
         operation: 'read',
         tool: 'filesystem',
-        target: 'E:/private.txt',
+        target: 'E:/Projects/private.txt',
         reason: 'Path is outside allowed folders.',
       },
       42,
@@ -58,17 +58,19 @@ describe('resolvePermissionRequest', () => {
       inContext: {
         msgId: 42,
         requestId: 'request-123',
-        request: 'Hachi wants to read E:/private.txt',
-        action: 'E:/private.txt',
+        request: 'Hachi wants to read E:/Projects/private.txt',
+        action: 'E:/Projects/private.txt',
         why: 'Path is outside allowed folders.',
+        folderGrantPath: 'E:/Projects',
       },
     });
     expect(mocks.hydrate).toHaveBeenCalledWith({
       runLeash: {
         requestId: 'request-123',
-        request: 'Hachi wants to read E:/private.txt',
-        action: 'E:/private.txt',
+        request: 'Hachi wants to read E:/Projects/private.txt',
+        action: 'E:/Projects/private.txt',
         why: 'Path is outside allowed folders.',
+        folderGrantPath: 'E:/Projects',
       },
       runStreaming: false,
     });
@@ -94,6 +96,30 @@ describe('resolvePermissionRequest', () => {
         request: 'Hachi wants to send email',
         action: 'Send the draft to Priya',
         why: 'The email will leave this device.',
+      },
+    });
+  });
+
+  it('does not suggest saving a filesystem root as a folder grant', () => {
+    presentPermissionRequest(
+      {
+        request_id: 'request-123',
+        operation: 'read',
+        tool: 'filesystem',
+        target: 'E:/private.txt',
+        reason: 'Path is outside allowed folders.',
+      },
+      42,
+      true,
+    );
+
+    expect(mocks.hydrate).toHaveBeenCalledWith({
+      inContext: {
+        msgId: 42,
+        requestId: 'request-123',
+        request: 'Hachi wants to read E:/private.txt',
+        action: 'E:/private.txt',
+        why: 'Path is outside allowed folders.',
       },
     });
   });

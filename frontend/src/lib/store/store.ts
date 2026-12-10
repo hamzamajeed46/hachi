@@ -156,6 +156,7 @@ interface State {
   safety: SafetyLevel;
   askRules: AskRule[];
   allowedFolders: string[];
+  folderAccessScope: 'read-only' | 'read-write' | 'all';
   allowedCommands: string[];
   opTools: OpTool[];
   provider: Provider;
@@ -215,7 +216,13 @@ interface State {
   runLines: { text: string; tone?: string }[];
   runStreaming: boolean;
   runDone: boolean;
-  runLeash: { requestId?: string; request: string; action: string; why: string } | null;
+  runLeash: {
+    requestId?: string;
+    request: string;
+    action: string;
+    why: string;
+    folderGrantPath?: string;
+  } | null;
   runSpent: number;
   runPack: RunPackMember[];
   runSteps: { label: string; state: string }[];
@@ -439,6 +446,7 @@ const domainDefaults = (): Omit<State, 'operator' | 'theme'> => ({
   safety: 'standard',
   askRules: USE_MOCKS ? askRules : [],
   allowedFolders: USE_MOCKS ? allowedFolders : [],
+  folderAccessScope: USE_MOCKS ? 'read-write' : 'read-only',
   allowedCommands: USE_MOCKS ? allowedCommands : [],
   opTools: USE_MOCKS ? opTools : [],
   provider: { name: 'anthropic', model: 'claude-sonnet-4-5', key: '' },
@@ -1680,7 +1688,10 @@ export const useStore = create<State & Actions>()(
           set((s) => ({
             runLeash: null,
             runStreaming: true,
-            runLines: [...s.runLines, { text: '✓ allowed for this session, posting now', tone: 'success' }],
+            runLines: [
+              ...s.runLines,
+              { text: '✓ allowed for this session, posting now', tone: 'success' },
+            ],
           }));
           clearRunIv();
           _runIv = setInterval(() => runTick(), 1100);
@@ -1704,7 +1715,10 @@ export const useStore = create<State & Actions>()(
                   status: p.status === 'working' ? ('done' as const) : p.status,
                 })),
               });
-              toast('Denied. Ask Hachi to retry and approve this exact request to continue.', 'success');
+              toast(
+                'Denied. Ask Hachi to retry and approve this exact request to continue.',
+                'success',
+              );
             });
             return;
           }

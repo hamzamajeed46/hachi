@@ -10,6 +10,14 @@ interface PermissionPrompt {
   request: string;
   action: string;
   why: string;
+  folderGrantPath?: string;
+}
+
+function parentFolder(path: string): string | undefined {
+  const separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
+  if (separator < 0) return undefined;
+  if (separator === 0 || (separator === 2 && /^[A-Za-z]:/.test(path))) return undefined;
+  return path.slice(0, separator);
 }
 
 interface PermissionDecisionResponse {
@@ -36,11 +44,23 @@ export function presentPermissionRequest(
     return;
   }
 
+  const folderGrantPath =
+    (operation === 'read' || operation === 'write') &&
+    (why.toLowerCase().includes('allowed directories') ||
+      why.toLowerCase().includes('outside allowed folders'))
+      ? parentFolder(target)
+      : undefined;
   const request =
     operation === 'action'
       ? `Hachi wants to ${action.replaceAll('_', ' ')}`
       : `Hachi wants to ${operation} ${target}`;
-  const prompt: PermissionPrompt = { requestId, request, action: target, why };
+  const prompt: PermissionPrompt = {
+    requestId,
+    request,
+    action: target,
+    why,
+    ...(folderGrantPath ? { folderGrantPath } : {}),
+  };
   useStore.getState().hydrate({ inContext: { msgId, ...prompt } });
   void loadApprovals();
   if (isLive) {

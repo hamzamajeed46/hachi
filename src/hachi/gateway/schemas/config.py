@@ -61,6 +61,14 @@ class AllowedFolderRequest(BaseModel):
     path: str
 
 
+class BrowseFoldersResponse(BaseModel):
+    """A directory and its immediate child folders."""
+
+    current_path: str | None
+    parent_path: str | None
+    directories: list[str]
+
+
 class AllowedCommandRequest(BaseModel):
     """Body for POST /config/permissions/commands (G1-T3)."""
 

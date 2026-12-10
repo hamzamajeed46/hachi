@@ -919,6 +919,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/config/permissions/folders/browse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Allowed Folder Browser */
+        get: operations["get_allowed_folder_browser_config_permissions_folders_browse_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/config/permissions/folders": {
         parameters: {
             query?: never;
@@ -1986,6 +2003,18 @@ export interface components {
         Body_upload_file_files_post: {
             /** File */
             file: string;
+        };
+        /**
+         * BrowseFoldersResponse
+         * @description A directory and its immediate child folders.
+         */
+        BrowseFoldersResponse: {
+            /** Current Path */
+            current_path: string | null;
+            /** Parent Path */
+            parent_path: string | null;
+            /** Directories */
+            directories: string[];
         };
         /**
          * CapabilityToggleRequest
@@ -4164,6 +4193,44 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Missing or invalid bearer token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_allowed_folder_browser_config_permissions_folders_browse_get: {
+        parameters: {
+            query?: {
+                path?: string | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrowseFoldersResponse"];
                 };
             };
             /** @description Missing or invalid bearer token */

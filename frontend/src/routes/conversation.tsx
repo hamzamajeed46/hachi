@@ -28,6 +28,7 @@ import ContinuousVoice from '../components/voice/ContinuousVoice';
 import { getVoiceConfig } from '../lib/data/domains/voice';
 import { SessionPicker } from '../components/conversation/SessionPicker';
 import { MessageItem } from '../components/conversation/MessageItem';
+import { createFolderGrant } from '../lib/data/domains/folderGrants';
 import { StarterButton } from '../components/conversation/StarterButton';
 import { ConversationComposer } from '../components/conversation/ConversationComposer';
 import { JumpToLatest } from '../components/ui/JumpToLatest';
@@ -77,6 +78,7 @@ function Conversation() {
   const lastMsgId = messagesLen > 0 ? messagesRaw[messagesLen - 1].id : -1;
   const streaming = useStore((s) => s.streaming);
   const inContext = useStore((s) => s.inContext);
+  const folderAccessScope = useStore((s) => s.folderAccessScope);
   const operator = useStore((s) => s.operator);
   const spent = useStore((s) => s.spent);
   const budget = useStore((s) => s.budget);
@@ -569,6 +571,11 @@ function Conversation() {
                   onAllowOnce={icAllow}
                   onAlwaysAllow={icAlwaysAllow}
                   onDecline={icDeny}
+                  folderGrant={
+                    inContext.folderGrantPath
+                      ? createFolderGrant(inContext.folderGrantPath, folderAccessScope, icAllow)
+                      : undefined
+                  }
                   showAlwaysAllow
                 />
               </div>

@@ -25,6 +25,7 @@ export interface LeashPromptProps {
   showAlwaysAllow?: boolean;
   /** Called when user taps "Decline". */
   onDecline: () => void;
+  folderGrant?: { path: string; scope: string; onGrant: () => void };
   /**
    * Pre-formatted countdown label (e.g. "1m 30s" from useCountdown().label).
    * null → render "no auto-decline. Hachi waits until you decide".
@@ -65,6 +66,7 @@ export function LeashPrompt({
   onAlwaysAllow,
   showAlwaysAllow = true,
   onDecline,
+  folderGrant,
   countdown,
   countdownBar,
   headerTestId,
@@ -410,6 +412,41 @@ export function LeashPrompt({
           />
         )}
       </div>
+
+      {folderGrant && (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 6,
+            marginTop: 12,
+            padding: 12,
+            borderRadius: 10,
+            background: 'var(--hachi-canvas)',
+          }}
+        >
+          <span style={{ fontSize: 12, color: 'var(--hachi-muted)' }}>
+            Add this folder for future sessions. Scope: {folderGrant.scope}.
+          </span>
+          <code style={{ overflowWrap: 'anywhere', fontSize: 12 }}>{folderGrant.path}</code>
+          <button
+            type="button"
+            onClick={folderGrant.onGrant}
+            style={{
+              alignSelf: 'flex-start',
+              border: '1px solid var(--hachi-trust)',
+              borderRadius: 8,
+              padding: '7px 10px',
+              color: 'var(--hachi-trust)',
+              background: 'transparent',
+              font: '500 12px var(--font-body)',
+              cursor: 'pointer',
+            }}
+          >
+            Grant folder and allow this request once
+          </button>
+        </div>
+      )}
 
       {/* Footer caption */}
       <div

@@ -22,6 +22,7 @@ import { LeashPrompt } from '../components/brand/LeashPrompt';
 import { useFocusTrap } from '../lib/hooks/useFocusTrap';
 import { statusMeta } from '../lib/ui/status';
 import { fmtUSD } from '../lib/ui/format';
+import { createFolderGrant } from '../lib/data/domains/folderGrants';
 
 // Mirror prototype stepMeta: icon + color per step state.
 function stepMeta(state: string): { icon: string; color: string } {
@@ -60,6 +61,7 @@ function RunSurface({ onBack }: RunSurfaceProps) {
   const runView = useStore((s) => s.runView);
   const runDone = useStore((s) => s.runDone);
   const runLeash = useStore((s) => s.runLeash);
+  const folderAccessScope = useStore((s) => s.folderAccessScope);
   const runSpent = useStore((s) => s.runSpent);
   const runPack = useStore((s) => s.runPack);
   const runSteps = useStore((s) => s.runSteps);
@@ -500,6 +502,11 @@ function RunSurface({ onBack }: RunSurfaceProps) {
                 onAllowOnce={runAllowLeash}
                 onAlwaysAllow={runAlwaysAllow}
                 onDecline={runDenyLeash}
+                folderGrant={
+                  runLeash.folderGrantPath
+                    ? createFolderGrant(runLeash.folderGrantPath, folderAccessScope, runAllowLeash)
+                    : undefined
+                }
                 showAlwaysAllow
                 style={{ width: 440, maxWidth: '100%' }}
               />

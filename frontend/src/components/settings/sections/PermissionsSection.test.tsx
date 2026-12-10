@@ -27,6 +27,7 @@ afterEach(() => {
     configLoaded: false,
     askRules: [],
     allowedFolders: [],
+    folderAccessScope: 'read-only',
     allowedCommands: [],
     opTools: [],
     operator: false,
@@ -40,6 +41,7 @@ describe('PermissionsSection safety radiogroup: WAI-ARIA commit on activation', 
       configLoaded: true,
       askRules: [],
       allowedFolders: [],
+      folderAccessScope: 'read-only',
       allowedCommands: [],
       opTools: [],
     });
@@ -69,5 +71,24 @@ describe('PermissionsSection safety radiogroup: WAI-ARIA commit on activation', 
     fireEvent.click(screen.getByRole('radio', { name: /Standard/i }));
     expect(mockSetSafetyLive).toHaveBeenCalledTimes(1);
     expect(mockSetSafetyLive).toHaveBeenCalledWith('standard');
+  });
+
+  it('shows each saved folder scope and a remove control', async () => {
+    useStore.setState({
+      safety: 'guarded',
+      configLoaded: true,
+      askRules: [],
+      allowedFolders: ['E:/Projects'],
+      folderAccessScope: 'read-write',
+      allowedCommands: [],
+      opTools: [],
+      operator: false,
+    });
+    const { default: PermissionsSection } = await import('./PermissionsSection');
+    render(<PermissionsSection />);
+
+    expect(screen.getByText('E:/Projects')).toBeTruthy();
+    expect(screen.getByText('Read and write')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Remove E:/Projects' })).toBeTruthy();
   });
 });

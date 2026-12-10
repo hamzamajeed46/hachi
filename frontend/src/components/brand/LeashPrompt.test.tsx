@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 
 // LeashPrompt reads localStorage on mount, so stub it to keep tests hermetic.
 vi.stubGlobal('localStorage', {
@@ -83,5 +83,21 @@ describe('LeashPrompt: button weighting (BB-85)', () => {
     render(<LeashPrompt {...BASE_PROPS} touches={['src/foo.ts', 'README.md']} />);
     expect(screen.getByText('src/foo.ts')).toBeTruthy();
     expect(screen.getByText('README.md')).toBeTruthy();
+  });
+
+  it('shows the folder scope before saving it for future sessions', () => {
+    const onGrant = vi.fn();
+    render(
+      <LeashPrompt
+        {...BASE_PROPS}
+        folderGrant={{ path: 'E:/Projects', scope: 'Read and write', onGrant }}
+      />,
+    );
+
+    expect(screen.getByText(/Scope: Read and write/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Grant folder and allow this request once' }),
+    );
+    expect(onGrant).toHaveBeenCalledOnce();
   });
 });

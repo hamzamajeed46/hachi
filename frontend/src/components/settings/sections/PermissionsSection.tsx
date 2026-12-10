@@ -1,5 +1,5 @@
 // PermissionsSection: the leash (safety level), "Ask before…" rules, and the
-// operator-only folders / commands / tools reach. Carried over from the previous
+// operator-only commands / tools reach. Carried over from the previous
 // single-scroll Settings page. Safety changes still persist live via the gateway;
 // the flicker guard (pendingSafety) is preserved.
 
@@ -7,6 +7,7 @@ import { useState, useEffect, useRef } from 'react';
 import { useStore } from '../../../lib/store/store';
 import { Icon } from '../../icons/Icon';
 import { Switch } from '../../ui/Switch';
+import FolderBrowser from './FolderBrowser';
 import type { SafetyLevel } from '../../../lib/data/types';
 import {
   setSafetyLive,
@@ -38,12 +39,13 @@ const SAFETY_LEVELS: { k: SafetyLevel; name: string; desc: string }[] = [
 ];
 
 interface InlineInputProps {
+  label: string;
   placeholder: string;
   onConfirm: (value: string) => void;
   onCancel: () => void;
 }
 
-function InlineInput({ placeholder, onConfirm, onCancel }: InlineInputProps) {
+function InlineInput({ label, placeholder, onConfirm, onCancel }: InlineInputProps) {
   const [value, setValue] = useState('');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -71,6 +73,7 @@ function InlineInput({ placeholder, onConfirm, onCancel }: InlineInputProps) {
         onChange={(e) => setValue(e.target.value)}
         onKeyDown={handleKeyDown}
         placeholder={placeholder}
+        aria-label={label}
         style={{
           height: 30,
           padding: '0 10px',
@@ -81,7 +84,7 @@ function InlineInput({ placeholder, onConfirm, onCancel }: InlineInputProps) {
           fontSize: 12,
           color: 'var(--hachi-ink)',
           outline: 'none',
-          width: 160,
+          width: 280,
         }}
       />
       <button
@@ -124,7 +127,15 @@ function InlineInput({ placeholder, onConfirm, onCancel }: InlineInputProps) {
   );
 }
 
-function Chip({ value, onRemove }: { value: string; onRemove: (v: string) => void }) {
+function Chip({
+  value,
+  onRemove,
+  scope,
+}: {
+  value: string;
+  onRemove: (v: string) => void;
+  scope?: string;
+}) {
   return (
     <span
       style={{
@@ -140,6 +151,9 @@ function Chip({ value, onRemove }: { value: string; onRemove: (v: string) => voi
       }}
     >
       {value}
+      {scope && (
+        <span style={{ color: 'var(--hachi-muted)', fontFamily: 'var(--font-body)' }}>{scope}</span>
+      )}
       <button
         className="hachi-chip-remove-btn"
         onClick={() => onRemove(value)}
@@ -183,11 +197,62 @@ function AddChipButton({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
+function FolderAccessPanel() {
+  const allowedFolders = useStore((s) => s.allowedFolders);
+  const folderAccessScope = useStore((s) => s.folderAccessScope);
+  const [folderBrowserOpen, setFolderBrowserOpen] = useState(false);
+
+  function handleSelectFolder(path: string) {
+    setFolderBrowserOpen(false);
+    void addFolderLive(path);
+  }
+
+  return (
+    <div style={cardStyle}>
+      <h3 style={{ ...sectionHeadingStyle, marginBottom: 8 }}>Folder access</h3>
+      <div style={{ fontSize: 13, color: 'var(--hachi-muted)', marginBottom: 16 }}>
+        Choose which folders Hachi can use. Remove a grant any time.
+      </div>
+      {folderAccessScope === 'all' ? (
+        <div style={{ fontSize: 13, color: 'var(--hachi-muted)' }}>
+          Hachi can access all folders. Choose Guarded or Standard to limit access to specific
+          folders.
+        </div>
+      ) : (
+        <>
+          {allowedFolders.length === 0 && (
+            <div style={{ fontSize: 13, color: 'var(--hachi-muted)', marginBottom: 12 }}>
+              No additional folders are allowed.
+            </div>
+          )}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginBottom: 18 }}>
+            {allowedFolders.map((folder) => (
+              <Chip
+                key={folder}
+                value={folder}
+                scope={folderAccessScope === 'read-write' ? 'Read and write' : 'Read only'}
+                onRemove={(path) => void removeFolderLive(path)}
+              />
+            ))}
+          </div>
+          <AddChipButton label="Browse folders" onClick={() => setFolderBrowserOpen(true)} />
+        </>
+      )}
+      {folderBrowserOpen && (
+        <FolderBrowser
+          onCancel={() => setFolderBrowserOpen(false)}
+          onSelect={handleSelectFolder}
+          scope={folderAccessScope === 'read-write' ? 'read-write' : 'read-only'}
+        />
+      )}
+    </div>
+  );
+}
+
 export default function PermissionsSection() {
   const configLoaded = useStore((s) => s.configLoaded);
   const safety = useStore((s) => s.safety);
   const askRules = useStore((s) => s.askRules);
-  const allowedFolders = useStore((s) => s.allowedFolders);
   const allowedCommands = useStore((s) => s.allowedCommands);
   const opTools = useStore((s) => s.opTools);
   const operator = useStore((s) => s.operator);
@@ -201,16 +266,11 @@ export default function PermissionsSection() {
   // Keyboard cursor: set on arrow-key navigation, cleared on commit or blur-out.
   const [highlighted, setHighlighted] = useState<SafetyLevel | null>(null);
 
-  const [addingFolder, setAddingFolder] = useState(false);
   const [addingCommand, setAddingCommand] = useState(false);
 
   function handleSetSafety(v: SafetyLevel) {
     setPendingSafety(v);
     void setSafetyLive(v).finally(() => setPendingSafety(null));
-  }
-  function handleAddFolder(path: string) {
-    setAddingFolder(false);
-    void addFolderLive(path);
   }
   function handleAddCommand(cmd: string) {
     setAddingCommand(false);
@@ -420,14 +480,15 @@ export default function PermissionsSection() {
         )}
       </div>
 
-      {/* Operator: folders, commands & tools */}
+      <FolderAccessPanel />
+
       {operator && (
         <div style={cardStyle}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 6 }}>
             <span style={{ color: 'var(--hachi-trust)', display: 'inline-flex' }}>
               <Icon name="cpu" size={18} />
             </span>
-            <h3 style={sectionHeadingStyle}>Folders, commands &amp; tools</h3>
+            <h3 style={sectionHeadingStyle}>Commands &amp; tools</h3>
             <span
               style={{
                 fontSize: 11,
@@ -441,28 +502,6 @@ export default function PermissionsSection() {
               operator
             </span>
           </div>
-          <div style={{ fontSize: 13, color: 'var(--hachi-muted)', marginBottom: 16 }}>
-            The exact reach you've granted Hachi. Narrow it any time.
-          </div>
-
-          <div style={{ fontSize: 12, color: 'var(--hachi-muted)', marginBottom: 8 }}>
-            Folders Hachi may use
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 18 }}>
-            {allowedFolders.map((folder) => (
-              <Chip key={folder} value={folder} onRemove={(f) => void removeFolderLive(f)} />
-            ))}
-            {addingFolder ? (
-              <InlineInput
-                placeholder="~/path/to/folder"
-                onConfirm={handleAddFolder}
-                onCancel={() => setAddingFolder(false)}
-              />
-            ) : (
-              <AddChipButton label="folder" onClick={() => setAddingFolder(true)} />
-            )}
-          </div>
-
           <div style={{ fontSize: 12, color: 'var(--hachi-muted)', marginBottom: 8 }}>
             Commands allowed
           </div>
@@ -472,6 +511,7 @@ export default function PermissionsSection() {
             ))}
             {addingCommand ? (
               <InlineInput
+                label="Allowed command"
                 placeholder="command name"
                 onConfirm={handleAddCommand}
                 onCancel={() => setAddingCommand(false)}

@@ -2337,6 +2337,63 @@
         ]
       }
     },
+    "/config/permissions/folders/browse": {
+      "get": {
+        "tags": [
+          "config"
+        ],
+        "summary": "Get Allowed Folder Browser",
+        "operationId": "get_allowed_folder_browser_config_permissions_folders_browse_get",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Path"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrowseFoldersResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid bearer token"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/config/permissions/folders": {
       "post": {
         "tags": [
@@ -4953,6 +5010,47 @@
           "file"
         ],
         "title": "Body_upload_file_files_post"
+      },
+      "BrowseFoldersResponse": {
+        "properties": {
+          "current_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Path"
+          },
+          "parent_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Path"
+          },
+          "directories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Directories"
+          }
+        },
+        "type": "object",
+        "required": [
+          "current_path",
+          "parent_path",
+          "directories"
+        ],
+        "title": "BrowseFoldersResponse",
+        "description": "A directory and its immediate child folders."
       },
       "CapabilityToggleRequest": {
         "properties": {
