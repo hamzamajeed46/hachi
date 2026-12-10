@@ -123,6 +123,41 @@ class TestChatFirstLaunch:
 
         _run(_body())
 
+    def test_transcript_page_keys_scroll_while_composer_has_focus(self) -> None:
+        """BB-195: PageUp and PageDown scroll chat while typing remains active."""
+
+        async def _body() -> None:
+            from hachi.tui.cockpit.app import CockpitApp
+
+            async with CockpitApp().run_test(size=(80, 24)) as pilot:
+                composer = _composer(pilot)
+                composer.focus()
+                transcript = _widget(pilot, "#chat-transcript")
+                for index in range(12):
+                    composer.value = f"message {index}"
+                    await pilot.press("enter")
+                await pilot.pause()
+
+                assert transcript.max_scroll_y > 0
+                await pilot.press("pagedown")
+                await pilot.pause()
+                assert transcript.scroll_y == transcript.max_scroll_y
+
+                await pilot.press("pageup")
+                await pilot.pause()
+                assert transcript.scroll_y < transcript.max_scroll_y
+
+                composer.value = "message 12"
+                await pilot.press("enter")
+                await pilot.pause()
+                assert transcript.scroll_y < transcript.max_scroll_y
+
+                await pilot.press("pagedown")
+                await pilot.pause()
+                assert transcript.scroll_y == transcript.max_scroll_y
+
+        _run(_body())
+
 
 class TestChatEmptyState:
     """A fresh chat shows an empty state with starter prompts, not demo history."""

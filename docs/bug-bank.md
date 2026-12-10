@@ -2370,6 +2370,14 @@ If nothing locks the bug yet, write "none yet" and note that a regression test s
 - Avoid: keep blocking Gateway calls out of Textual event handlers, especially when the response depends on another UI action.
 - Locked by: `tests/unit/tui/cockpit/test_chat_approval_modal.py::test_pending_permission_keeps_the_submitted_turn_visible_and_responsive`.
 
+### BB-195: The TUI chat transcript could not be paged while typing
+
+- Symptom: when the transcript overflowed, PageUp and PageDown did not move it while the composer had focus.
+- Root cause: the chat view's page actions were not screen-level bindings, and deferred scrolling could be lost while the composer retained focus.
+- Fix: bind PageUp and PageDown on `CockpitScreen` and set the transcript's scroll position immediately.
+- Avoid: route global navigation keys through the active screen and test them with the composer focused.
+- Locked by: `tests/unit/tui/cockpit/test_chat_default_view.py::TestChatFirstLaunch::test_transcript_page_keys_scroll_while_composer_has_focus`.
+
 <!--
 When you fix a bug: add BB-N here with a one-line Avoid rule, link the locking test, and (if the constraint is subtle) drop a comment next to the code itself.
 The agent pays far more attention to a comment beside the function than to a doc three directories away.

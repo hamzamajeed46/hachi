@@ -35,7 +35,7 @@ from typing import TYPE_CHECKING, ClassVar, cast
 from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.screen import Screen
-from textual.widgets import ContentSwitcher
+from textual.widgets import ContentSwitcher, Static
 
 from hachi.tui.cockpit.approval import ApprovalModal
 from hachi.tui.cockpit.footer import CockpitFooter
@@ -131,6 +131,8 @@ class CockpitScreen(Screen[None]):
     # priority to reach the screen while the composer holds focus.
     BINDINGS: ClassVar[list[BindingType]] = [
         Binding("ctrl+k", "palette", "palette", show=False, priority=True),
+        Binding("pageup", "chat_scroll_up", "scroll chat up", show=False, priority=True),
+        Binding("pagedown", "chat_scroll_down", "scroll chat down", show=False, priority=True),
     ]
 
     DEFAULT_CSS = """
@@ -251,6 +253,30 @@ class CockpitScreen(Screen[None]):
     def action_palette(self) -> None:
         """Open the command palette from the ⌃K binding."""
         self.open_palette()
+
+    def action_chat_scroll_up(self) -> None:
+        """Scroll the chat transcript up by one page."""
+        if self._current_view != "chat":
+            return
+        transcript = self.query_one("#chat-transcript", Static)
+        transcript.scroll_to(
+            y=max(0, transcript.scroll_y - transcript.scrollable_content_region.height),
+            animate=False,
+            immediate=True,
+            force=True,
+        )
+
+    def action_chat_scroll_down(self) -> None:
+        """Scroll the chat transcript down by one page."""
+        if self._current_view != "chat":
+            return
+        transcript = self.query_one("#chat-transcript", Static)
+        transcript.scroll_to(
+            y=transcript.max_scroll_y,
+            animate=False,
+            immediate=True,
+            force=True,
+        )
 
     def open_palette(self) -> None:
         """Open the command palette overlay.
